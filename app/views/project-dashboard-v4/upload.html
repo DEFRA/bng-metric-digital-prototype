@@ -20,14 +20,7 @@
     <span class="govuk-caption-l">{{ data.projectName | default("Project name", true) }}</span>
     <h1 class="govuk-heading-l">{{ pageName }}</h1>
 
-    <p class="govuk-body">
-      {% if data.uploadChoice == "complete" %}
-        Upload a GeoPackage (.gpkg) file containing a red line boundary, baseline habitat parcels
-        and post-intervention habitat parcels.
-      {% else %}
-        Upload a GeoPackage (.gpkg) file containing a red line boundary and baseline habitat parcels.
-      {% endif %}
-    </p>
+    <p class="govuk-body">Your GeoPackage file must have been built using the BNG Service template.</p>
 
     {# UR mock: the file is never read — any choice (or none) continues. #}
     <form method="post" action="/project-dashboard-v4/upload" enctype="multipart/form-data" novalidate>
