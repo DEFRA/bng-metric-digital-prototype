@@ -66,9 +66,16 @@ for (const h of metric.area.baseline) {
   if (!missing || h.units == null) {
     continue
   }
+  // Recalculate everything derived from the baseline here, so it doesn't
+  // rely on the enhanced loop below. (The trading summary still includes
+  // these rows' losses; it's only shown once a post-intervention file is
+  // uploaded, which Round 7 never does.)
   const r = metric.area.results
   r.baselineUnits -= h.units
   r.unitsRequired = r.baselineUnits * (1 + metric.project.targetPercentage)
+  r.netUnitChange = r.postInterventionUnits - r.baselineUnits
+  r.netPercentChange = r.netUnitChange / r.baselineUnits
+  r.unitDeficit = r.unitsRequired - r.postInterventionUnits
   Object.assign(h, missing, { units: null })
 }
 
