@@ -782,7 +782,7 @@ function baselineFilter(section, complete, hidden) {
       ? {
           heading: { text: 'Hidden columns' },
           clearLink: {
-            text: 'Show all columns',
+            text: 'Clear',
             href: `${href}?showColumn=all`
           },
           // One group, so no group heading under "Hidden columns" (the view
