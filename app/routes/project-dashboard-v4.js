@@ -1517,7 +1517,7 @@ const TRADING_SCENARIOS = [
                 'Total heathland and shrub change'
               ),
               broadHabitat(
-                'Lake',
+                'Lakes',
                 [['Ponds (non-priority habitat)', -0.57]],
                 -0.57,
                 'Total lakes change'
@@ -1796,7 +1796,7 @@ const TRADING_SCENARIOS = [
             value: 11.18,
             tables: [
               broadHabitat('Grassland', [['Traditional orchards', 4.83]], 4.83),
-              broadHabitat('Lake', [['Marl lakes', 6.35]], 6.35)
+              broadHabitat('Lakes', [['Marl lakes', 6.35]], 6.35)
             ]
           },
           {
