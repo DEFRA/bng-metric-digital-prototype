@@ -16,7 +16,7 @@
   <h2 class="govuk-heading-m govuk-!-margin-top-9">{{ section.detailsHeading }}</h2>
 
   {# Column filter: the MOJ "filter a list" layout, with the filter beside
-     the table. The MOJ filter script adds the "Show filter" button to the
+     the table. The MOJ filter script adds the "Show / hide columns" button to the
      action bar and starts the filter closed (open after applying). #}
   <div class="moj-filter-layout app-column-filter">
     <div class="moj-filter-layout__filter">
@@ -31,15 +31,15 @@
             fieldset: {
               legend: { text: "Columns", classes: "govuk-fieldset__legend--s" }
             },
-            hint: { text: "Select the columns to show. Ref is always shown." },
+            hint: { text: "Habitat reference (Ref) is always shown" },
             items: baselineFilter.items
           }) }}
         {% endset %}
 
         {{ mojFilter({
-          heading: { text: "Filter" },
+          heading: { text: "Data" },
           selectedFilters: baselineFilter.selectedFilters,
-          submit: { text: "Apply filters" },
+          submit: { text: "Show / hide" },
           optionsHtml: optionsHtml,
           attributes: { "data-start-hidden": "false" } if baselineFilter.open else {}
         }) }}

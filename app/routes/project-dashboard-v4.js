@@ -52,17 +52,32 @@
 // which shares the same cached require().
 const metric = structuredClone(require('../data/project-dashboard-v2.json'))
 
-// Round 6 moves the incomplete records from the baseline to the enhanced area
-// habitats: the two baseline rows the workbook couldn't score are dropped (as
-// if removed during data validation; neither has units, so totals are
-// unchanged), and two enhanced rows lose their target condition and so
-// their units. Those units then come off the workbook's post-intervention
-// results and trading summary, so the cards agree with the table totals.
-const DROPPED_BASELINE_REFS = ['AH-006', 'AH-011']
+// Round 7 tests incomplete baseline habitats: four area habitat rows show as
+// Incomplete. AH-006 and AH-011 are the two rows the workbook couldn't score
+// (Round 6 dropped them; neither has units, so totals are unchanged). AH-004
+// and AH-016 each lose one input, and so their units, which then come off
+// the baseline results so the cards agree with the table total.
+const INCOMPLETE_BASELINE_FIELDS = {
+  'AH-004': { condition: '', conditionScore: null },
+  'AH-016': { strategicSignificance: '', strategicSignificanceMultiplier: null }
+}
+for (const h of metric.area.baseline) {
+  const missing = INCOMPLETE_BASELINE_FIELDS[h.ref]
+  if (!missing || h.units == null) {
+    continue
+  }
+  const r = metric.area.results
+  r.baselineUnits -= h.units
+  r.unitsRequired = r.baselineUnits * (1 + metric.project.targetPercentage)
+  Object.assign(h, missing, { units: null })
+}
+
+// Round 6 moved the incomplete records to the enhanced area habitats: two
+// enhanced rows lose their target condition and so their units. Those units
+// then come off the workbook's post-intervention results and trading
+// summary, so the cards agree with the table totals. (Round 7 never shows
+// post-intervention results.)
 const INCOMPLETE_ENHANCED_REFS = ['AH-008', 'AH-017']
-metric.area.baseline = metric.area.baseline.filter(
-  (h) => !DROPPED_BASELINE_REFS.includes(h.ref)
-)
 metric.area.postIntervention.enhanced
   .filter((h) => INCOMPLETE_ENHANCED_REFS.includes(h.ref))
   .forEach((h) => {
@@ -606,10 +621,11 @@ function interventionSplit(h, complete) {
   }
 }
 
+// One column each (Figma 5779:16498), showing units and area together.
 const SPLIT_COLUMNS = [
-  ['retained', 'Baseline area retained', 'Baseline units retained'],
-  ['enhanced', 'Baseline area enhanced', 'Baseline units enhanced'],
-  ['lost', 'Area habitat lost', 'Units lost']
+  ['retained', 'Baseline habitat retained'],
+  ['enhanced', 'Baseline habitat enhanced'],
+  ['lost', 'Baseline habitat lost']
 ]
 
 /**
@@ -682,37 +698,25 @@ function baselineColumns(section, complete) {
     // Without a post-intervention file the split can't be calculated, so
     // its cells show "No data" and have no total (always so in round 7).
     const noData = { ...NO_DATA, format: 'numeric' }
-    for (const [key, areaLabel, unitsLabel] of SPLIT_COLUMNS) {
-      columns.push(
-        {
-          key: `${key}-area`,
-          label: areaLabel,
-          head: { text: areaLabel, format: 'numeric' },
-          cell: (h, i) =>
-            complete
-              ? {
-                  text: hectares(splits[i][key].area),
-                  format: 'numeric',
-                  attributes: sortValue(splits[i][key].area)
-                }
-              : noData,
-          foot: complete ? strong(hectares(total(key, 'area'))) : undefined
-        },
-        {
-          key: `${key}-units`,
-          label: unitsLabel,
-          head: { text: unitsLabel, format: 'numeric' },
-          cell: (h, i) =>
-            complete
-              ? {
-                  text: fixed(splits[i][key].units),
-                  format: 'numeric',
-                  attributes: sortValue(splits[i][key].units)
-                }
-              : noData,
-          foot: complete ? strong(fixed(total(key, 'units'))) : undefined
-        }
-      )
+    for (const [key, label] of SPLIT_COLUMNS) {
+      columns.push({
+        key,
+        label,
+        head: { text: label, format: 'numeric' },
+        cell: (h, i) =>
+          complete
+            ? {
+                text: `${fixed(splits[i][key].units)} (${hectares(splits[i][key].area)})`,
+                format: 'numeric',
+                attributes: sortValue(splits[i][key].units)
+              }
+            : noData,
+        foot: complete
+          ? strong(
+              `${fixed(total(key, 'units'))} (${hectares(total(key, 'area'))})`
+            )
+          : undefined
+      })
     }
   }
   return columns
@@ -801,11 +805,8 @@ function interventionSplitTable(h, complete) {
   return {
     classes: 'govuk-!-margin-bottom-7',
     head: [{ text: 'Intervention' }, { text: 'Units (hectares)' }],
-    rows: [
-      ['retained', 'Baseline habitat retained'],
-      ['enhanced', 'Baseline habitat enhanced'],
-      ['lost', 'Habitat lost']
-    ].map(([key, label]) => [
+    // Same labels as the baseline table's columns.
+    rows: SPLIT_COLUMNS.map(([key, label]) => [
       { text: label, classes: 'govuk-!-font-weight-bold' },
       // As in the baseline table: no post-intervention file, no split.
       complete
@@ -1508,14 +1509,13 @@ const TRADING_SCENARIOS = [
                 'Total heathland and shrub change'
               ),
               broadHabitat(
-                'Lakes',
+                'Lake',
                 [['Ponds (non-priority habitat)', -0.57]],
                 -0.57,
                 'Total lakes change'
               )
             ]
           },
-          { kind: 'result', title: 'Deficit after trading', value: -6.74 },
           {
             kind: 'surplus',
             title: 'Medium distinctiveness surplus',
@@ -1531,8 +1531,7 @@ const TRADING_SCENARIOS = [
           },
           {
             kind: 'result',
-            title: 'Surplus after trading',
-            hint: 'Units available to trade down',
+            title: 'Units available to trade down',
             value: 1.8
           }
         ]
@@ -1650,7 +1649,11 @@ const TRADING_SCENARIOS = [
               )
             ]
           },
-          { kind: 'result', title: 'Available for trading', value: 0.41 }
+          {
+            kind: 'result',
+            title: 'Units available to trade down',
+            value: 0.41
+          }
         ]
       },
       {
@@ -1785,7 +1788,7 @@ const TRADING_SCENARIOS = [
             value: 11.18,
             tables: [
               broadHabitat('Grassland', [['Traditional orchards', 4.83]], 4.83),
-              broadHabitat('Lakes', [['Marl lakes', 6.35]], 6.35)
+              broadHabitat('Lake', [['Marl lakes', 6.35]], 6.35)
             ]
           },
           {
@@ -2007,6 +2010,17 @@ function isComplete() {
 // Overview "Actions" (Figma 1000): outstanding work derived from the data.
 function overviewActions(req, complete) {
   const actions = []
+  // Round 7: baseline records missing an input the metric needs.
+  const incompleteBaseline = area.data.baseline.filter(isIncomplete).length
+  if (incompleteBaseline) {
+    actions.push({
+      description: `${incompleteBaseline} incomplete baseline area habitat ${incompleteBaseline === 1 ? 'record' : 'records'}`,
+      link: {
+        text: 'View area habitat baseline',
+        href: `${sectionHref(area, 'baseline')}#${BASELINE_TABLE_ID}`
+      }
+    })
+  }
   // Enhanced records only exist once the post-intervention file is uploaded.
   const incomplete = complete
     ? area.data.postIntervention.enhanced.filter((h) =>
@@ -2197,7 +2211,7 @@ function registerProjectDashboardV4Routes(router) {
 
     router.get(
       sectionHref(section, 'baseline'),
-      // Column filter: "Apply filters" and the tags come back here with a
+      // Column filter: "Show / hide" and the tags come back here with a
       // query, which is saved and then dropped with a redirect.
       function (req, res, next) {
         const href = sectionHref(section, 'baseline')
