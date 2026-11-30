@@ -780,14 +780,15 @@ function baselineFilter(section, complete, hidden) {
     })),
     selectedFilters: hiddenColumns.length
       ? {
-          heading: { text: 'Selected filters' },
+          heading: { text: 'Hidden columns' },
           clearLink: {
-            text: 'Clear filters',
+            text: 'Show all columns',
             href: `${href}?showColumn=all`
           },
+          // One group, so no group heading under "Hidden columns" (the view
+          // strips the empty <h3> MOJ's template still outputs).
           categories: [
             {
-              heading: { text: 'Hidden columns' },
               items: hiddenColumns.map((c) => ({
                 text: c.label,
                 href: `${href}?showColumn=${c.key}`

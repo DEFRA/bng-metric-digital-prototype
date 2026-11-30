@@ -36,13 +36,15 @@
           }) }}
         {% endset %}
 
+        {# The single tag group has no heading; MOJ still writes an empty
+           <h3> for it, so take that out. #}
         {{ mojFilter({
           heading: { text: "Data" },
           selectedFilters: baselineFilter.selectedFilters,
           submit: { text: "Show / hide" },
           optionsHtml: optionsHtml,
           attributes: { "data-start-hidden": "false" } if baselineFilter.open else {}
-        }) }}
+        }) | replace('<h3 class="govuk-heading-s govuk-!-margin-bottom-0"></h3>', '') | safe }}
       </form>
     </div>
 
