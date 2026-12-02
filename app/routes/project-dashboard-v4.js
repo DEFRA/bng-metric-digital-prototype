@@ -55,13 +55,21 @@ const metric = structuredClone(require('../data/project-dashboard-v2.json'))
 // Round 7 tests incomplete baseline habitats: four area habitat rows show as
 // Incomplete. AH-006 and AH-011 are the two rows the workbook couldn't score
 // (Round 6 dropped them; neither has units, so totals are unchanged). AH-004
-// and AH-016 each lose one input, and so their units, which then come off
-// the baseline results so the cards agree with the table total.
+// and AH-016 each lose their condition, and so their units, which then come
+// off the baseline results so the cards agree with the table total. Only
+// fields users can edit on the habitat page are left blank: strategic
+// significance is shown read-only, so AH-006 gets the baseline default.
 const INCOMPLETE_BASELINE_FIELDS = {
   'AH-004': { condition: '', conditionScore: null },
-  'AH-016': { strategicSignificance: '', strategicSignificanceMultiplier: null }
+  'AH-016': { condition: '', conditionScore: null }
 }
 for (const h of metric.area.baseline) {
+  if (h.ref === 'AH-006' && !h.strategicSignificance) {
+    Object.assign(h, {
+      strategicSignificance: 'Low',
+      strategicSignificanceMultiplier: 1
+    })
+  }
   const missing = INCOMPLETE_BASELINE_FIELDS[h.ref]
   if (!missing || h.units == null) {
     continue
@@ -758,9 +766,16 @@ function baselineTable(section, complete, hidden = []) {
 // The baseline table section's id, so the filter returns users to it.
 const BASELINE_TABLE_ID = 'habitat-details'
 
+// Sessions saved before the split columns were merged hold keys like
+// 'retained-area' and 'retained-units'; map them to the merged column key.
+const OLD_SPLIT_COLUMN_KEY = /^(retained|enhanced|lost)-(area|units)$/
+
 function hiddenBaselineColumns(req, section) {
   const stored = req.session.data.baselineHiddenColumns || {}
-  return stored[section.id] || []
+  const keys = (stored[section.id] || []).map((key) =>
+    key.replace(OLD_SPLIT_COLUMN_KEY, '$1')
+  )
+  return [...new Set(keys)]
 }
 
 function setHiddenBaselineColumns(req, section, hidden) {

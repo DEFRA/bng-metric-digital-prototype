@@ -37,7 +37,9 @@
         {% endset %}
 
         {# The single tag group has no heading; MOJ still writes an empty
-           <h3> for it, so take that out. #}
+           <h3> for it, so take that out. The string matches the filter
+           template in @ministryofjustice/frontend 12.0.1 (pinned in
+           package.json); recheck it if that version changes. #}
         {{ mojFilter({
           heading: { text: "Data" },
           selectedFilters: baselineFilter.selectedFilters,
