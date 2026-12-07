@@ -39,13 +39,13 @@
     "dotenv": "^18.0.10",
     "govuk-frontend": "6.6.0",
     "govuk-prototype-kit": "14.0.5",
-    "lru-cache": "11.5.3",
+    "lru-cache": "11.5.4",
     "multer": "^2.5.0",
     "ol": "^10.11.0",
-    "ol-mapbox-style": "^13.9.0",
+    "ol-mapbox-style": "^13.10.0",
     "pdfkit": "0.21.0",
     "shpjs": "^6.1.0",
-    "undici": "8.13.1"
+    "undici": "8.14.0"
   },
   "devDependencies": {
     "husky": "9.1.7",
