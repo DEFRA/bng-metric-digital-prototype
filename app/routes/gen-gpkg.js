@@ -338,11 +338,18 @@ async function handleSynthetic(req, res, gen) {
       stage
     })
   } catch (err) {
-    // The library throws these as plain errors, so any error from it is shown.
-    if (err instanceof Error) {
-      return renderFormError(res, gen, req, err.message)
+    // A flaw the library cannot write on the site drawn, such as a lineage
+    // flaw on a one-parcel site, comes as a plain error, not only as a
+    // FlawSelectionError, so any error is shown on the form. One that is not
+    // a FlawSelectionError is logged too, in case it is a fault rather than a
+    // choice the tester can change.
+    if (!(err instanceof Error)) {
+      throw err
     }
-    throw err
+    if (err.name !== 'FlawSelectionError') {
+      console.error('[gen-gpkg] Synthetic generation failed:', err)
+    }
+    return renderFormError(res, gen, req, err.message)
   }
 
   // Single file: stream the gpkg directly.
@@ -487,9 +494,19 @@ function parseWholeNumber(value, min, max) {
 
 // The zip's entries: each file, then a manifest.json of every file's settings,
 // a flawed file's with its flaw and the error code the service refuses it
-// with. Exported so it can be unit-tested.
+// with, and any file's warnings. Exported so it can be unit-tested.
 function randomBatchFiles(gen, options) {
   const { files, manifest } = gen.generateRandomBatch(options)
+  // A warning about a file means it is not what the batch promises, so the
+  // manifest keeps it beside the file's settings.
+  manifest.files.forEach((entry, i) => {
+    const warnings = files[i].messages
+      .filter((m) => m.level === 'warn')
+      .map((m) => m.message)
+    if (warnings.length > 0) {
+      entry.warnings = warnings
+    }
+  })
   return [
     ...files.map(({ buffer, filenameHint }) => ({ buffer, filenameHint })),
     {

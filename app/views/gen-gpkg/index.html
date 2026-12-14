@@ -39,20 +39,20 @@
     {% set syntheticBlock %}
       <div class="govuk-form-group">
         <label class="govuk-label" for="numParcels">Habitat parcels</label>
-        <div class="govuk-hint">How many habitat parcels to partition the Red Line Boundary into. 1–500.</div>
-        <input class="govuk-input govuk-input--width-5" id="numParcels" name="numParcels" type="number" step="1" min="1" max="500" value="{{ form.numParcels or 50 }}">
+        <div class="govuk-hint" id="numParcels-hint">How many habitat parcels to partition the Red Line Boundary into. 1–500.</div>
+        <input class="govuk-input govuk-input--width-5" id="numParcels" name="numParcels" aria-describedby="numParcels-hint" type="number" step="1" min="1" max="500" value="{{ form.numParcels or 50 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="numTrees">Individual trees</label>
-        <div class="govuk-hint">How many individual trees to place. 0–500 (0 leaves the layer empty). Trees alternate urban/rural and cycle through every size band — Small, Medium, Large, Very large — so 8 or more covers all size × type combinations. Defaults to 8.</div>
-        <input class="govuk-input govuk-input--width-5" id="numTrees" name="numTrees" type="number" step="1" min="0" max="500" value="{{ form.numTrees if form.numTrees is defined else 8 }}">
+        <div class="govuk-hint" id="numTrees-hint">How many individual trees to place. 0–500 (0 leaves the layer empty). Trees alternate urban/rural and cycle through every size band — Small, Medium, Large, Very large — so 8 or more covers all size × type combinations. Defaults to 8.</div>
+        <input class="govuk-input govuk-input--width-5" id="numTrees" name="numTrees" aria-describedby="numTrees-hint" type="number" step="1" min="0" max="500" value="{{ form.numTrees if form.numTrees is defined else 8 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="count">Number of files</label>
-        <div class="govuk-hint">Generate several distinct fixtures at once. Bundled as a .zip when more than one.</div>
-        <input class="govuk-input govuk-input--width-5" id="count" name="count" type="number" step="1" min="1" max="10" value="{{ form.count or 1 }}">
+        <div class="govuk-hint" id="count-hint">Generate several distinct fixtures at once. Bundled as a .zip when more than one.</div>
+        <input class="govuk-input govuk-input--width-5" id="count" name="count" aria-describedby="count-hint" type="number" step="1" min="1" max="10" value="{{ form.count or 1 }}">
       </div>
 
       {{ govukRadios({
@@ -92,8 +92,8 @@
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="purpose">Purpose</label>
-        <div class="govuk-hint">Restrict to one testing theme, or generate the whole catalogue.</div>
-        <select class="govuk-select" id="purpose" name="purpose">
+        <div class="govuk-hint" id="purpose-hint">Restrict to one testing theme, or generate the whole catalogue.</div>
+        <select class="govuk-select" id="purpose" name="purpose" aria-describedby="purpose-hint">
           <option value="all">All purposes</option>
           {% for p in purposes %}
             <option value="{{ p.value }}"{% if form.purpose == p.value %} selected{% endif %}>{{ p.text }}</option>
@@ -103,8 +103,8 @@
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="seed">Seed (optional)</label>
-        <div class="govuk-hint">An integer makes the output reproducible — the same seed always produces byte-identical files. Leave blank for fresh random geometry each time.</div>
-        <input class="govuk-input govuk-input--width-10" id="seed" name="seed" type="number" step="1" value="{{ form.seed }}">
+        <div class="govuk-hint" id="seed-hint">An integer makes the output reproducible — the same seed always produces byte-identical files. Leave blank for fresh random geometry each time.</div>
+        <input class="govuk-input govuk-input--width-10" id="seed" name="seed" aria-describedby="seed-hint" type="number" step="1" value="{{ form.seed }}">
       </div>
     {% endset %}
 
@@ -115,22 +115,22 @@
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="randomCount">Number of GeoPackages</label>
-        <div class="govuk-hint">A whole number from 1 to 200.</div>
-        <input class="govuk-input govuk-input--width-5" id="randomCount" name="randomCount" type="number" step="1" min="1" max="200" value="{{ form.randomCount or 10 }}">
+        <div class="govuk-hint" id="randomCount-hint">A whole number from 1 to 200.</div>
+        <input class="govuk-input govuk-input--width-5" id="randomCount" name="randomCount" aria-describedby="randomCount-hint" type="number" step="1" min="1" max="200" value="{{ form.randomCount or 10 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="flawedCount">How many of them should contain flaws</label>
-        <div class="govuk-hint">From 0 up to the number of GeoPackages. Each flawed file, chosen at random, carries one random flaw the service refuses, and its name ends with the flaw's. The manifest gives the error the service should refuse it with. The rest are valid. Leave at 0 for a batch of valid files.</div>
-        <input class="govuk-input govuk-input--width-5" id="flawedCount" name="flawedCount" type="number" step="1" min="0" max="200" value="{{ form.flawedCount or 0 }}">
+        <div class="govuk-hint" id="flawedCount-hint">From 0 up to the number of GeoPackages. Each flawed file, chosen at random, carries one random flaw the service refuses, and its name ends with the flaw's. The manifest gives the error the service should refuse it with. The rest are valid. Leave at 0 for a batch of valid files.</div>
+        <input class="govuk-input govuk-input--width-5" id="flawedCount" name="flawedCount" aria-describedby="flawedCount-hint" type="number" step="1" min="0" max="200" value="{{ form.flawedCount or 0 }}">
       </div>
     {% endset %}
 
     {% set workbookBlock %}
       <div class="govuk-form-group">
         <label class="govuk-label" for="workbook">Workbook file</label>
-        <div class="govuk-hint">Filled-in Statutory Biodiversity Metric v4 workbook (.xlsx or .xlsm). Max 25 MB.</div>
-        <input class="govuk-file-upload" id="workbook" name="workbook" type="file" accept=".xlsx,.xlsm">
+        <div class="govuk-hint" id="workbook-hint">Filled-in Statutory Biodiversity Metric v4 workbook (.xlsx or .xlsm). Max 25 MB.</div>
+        <input class="govuk-file-upload" id="workbook" name="workbook" aria-describedby="workbook-hint" type="file" accept=".xlsx,.xlsm">
       </div>
 
       {{ govukRadios({
@@ -208,16 +208,16 @@
       }) }}
 
       <h2 class="govuk-heading-m govuk-!-margin-top-6">Location</h2>
-      <p class="govuk-hint">British National Grid easting and northing for the Red Line Boundary centre. Defaults to Maidenhead.</p>
+      <p class="govuk-hint" id="location-hint">British National Grid easting and northing for the Red Line Boundary centre. Defaults to Maidenhead.</p>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="centreEasting">Easting</label>
-        <input class="govuk-input govuk-input--width-10" id="centreEasting" name="centreEasting" type="number" step="1" value="{{ form.centreEasting or 530000 }}">
+        <input class="govuk-input govuk-input--width-10" id="centreEasting" name="centreEasting" aria-describedby="location-hint" type="number" step="1" value="{{ form.centreEasting or 530000 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="centreNorthing">Northing</label>
-        <input class="govuk-input govuk-input--width-10" id="centreNorthing" name="centreNorthing" type="number" step="1" value="{{ form.centreNorthing or 180000 }}">
+        <input class="govuk-input govuk-input--width-10" id="centreNorthing" name="centreNorthing" aria-describedby="location-hint" type="number" step="1" value="{{ form.centreNorthing or 180000 }}">
       </div>
 
       {{ govukButton({ text: "Generate", isStartButton: true }) }}

@@ -730,3 +730,70 @@ for (const flawedCount of ['-1', '11', '2.5', 'some']) {
     assert.equal(rendered.data.form.flawedCount, flawedCount)
   })
 }
+
+test('randomBatchFiles keeps each file’s warnings in its manifest entry', () => {
+  const gen = {
+    generateRandomBatch: () => ({
+      files: [
+        {
+          buffer: Buffer.from('one'),
+          filenameHint: 'random-1.gpkg',
+          messages: [
+            { level: 'info', message: 'drawn' },
+            { level: 'warn', message: 'a value the template does not offer' }
+          ]
+        },
+        {
+          buffer: Buffer.from('two'),
+          filenameHint: 'random-2.gpkg',
+          messages: [{ level: 'info', message: 'drawn' }]
+        }
+      ],
+      manifest: {
+        files: [{ file: 'random-1.gpkg' }, { file: 'random-2.gpkg' }]
+      }
+    })
+  }
+
+  const files = randomBatchFiles(gen, { count: 2 })
+  const manifest = JSON.parse(files.at(-1).buffer.toString())
+
+  assert.deepEqual(manifest.files[0].warnings, [
+    'a value the template does not offer'
+  ])
+  assert.equal('warnings' in manifest.files[1], false)
+})
+
+// Shown on the form either way, but logged only when it is not a choice the
+// tester made: a FlawSelectionError says what to change.
+for (const [label, body, logged] of [
+  [
+    'a flaw the site cannot carry',
+    {
+      source: 'synthetic',
+      format: 'bng-service',
+      numParcels: '1',
+      flaw: 'lineage-parent-wrong'
+    },
+    true
+  ],
+  [
+    'a flaw selection the library refuses',
+    {
+      source: 'synthetic',
+      format: 'legacy',
+      numTrees: '0',
+      flaw: 'tree-count-not-whole'
+    },
+    false
+  ]
+]) {
+  test(`POST source=synthetic with ${label} shows it on the form, logged: ${logged}`, async (t) => {
+    const errors = t.mock.method(console, 'error', () => {})
+    const rendered = await postExpectingForm(body)
+
+    assert.equal(rendered.status, 400)
+    assert.ok(rendered.data.error)
+    assert.equal(errors.mock.callCount() > 0, logged)
+  })
+}
