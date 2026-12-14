@@ -25,6 +25,10 @@
     </p>
 
     <p class="govuk-body">
+      Random batch mode generates up to 200 synthetic GeoPackages at once, each with its own random settings.
+    </p>
+
+    <p class="govuk-body">
       Workbook mode reads a filled-in Statutory Biodiversity Metric workbook and produces a matching site.
     </p>
 
@@ -140,6 +144,18 @@
       </div>
     {% endset %}
 
+    {% set randomBlock %}
+      <p class="govuk-body">
+        Generates a batch of valid GeoPackages whose content is drawn at random, file by file: how many habitat parcels and trees, the habitats, their conditions and interventions, and, in the BNG Service template, how many habitats get worse and whether the template's extra features are included. Downloads as one .zip with a manifest.json of each file's settings, seed included, so any file can be made again.
+      </p>
+
+      <div class="govuk-form-group">
+        <label class="govuk-label" for="randomCount">Number of GeoPackages</label>
+        <div class="govuk-hint">A whole number from 1 to 200.</div>
+        <input class="govuk-input govuk-input--width-5" id="randomCount" name="randomCount" type="number" step="1" min="1" max="200" value="{{ form.randomCount or 10 }}">
+      </div>
+    {% endset %}
+
     {% set workbookBlock %}
       <div class="govuk-form-group">
         <label class="govuk-label" for="workbook">Workbook file</label>
@@ -192,13 +208,19 @@
 
       {{ govukRadios({
         name: "source",
-        fieldset: { legend: { text: "What kind of GeoPackage?", classes: "govuk-fieldset__legend--m" } },
+        fieldset: { legend: { text: "What kind of output?", classes: "govuk-fieldset__legend--m" } },
         items: [
           {
             value: "permutations",
             text: "Permutations — the full scenario catalogue as a .zip",
-            checked: true,
+            checked: not form.source or form.source == "permutations",
             conditional: { html: permutationsBlock }
+          },
+          {
+            value: "random",
+            text: "Random batch — a number of GeoPackages with random content, as a .zip",
+            checked: form.source == "random",
+            conditional: { html: randomBlock }
           },
           {
             value: "synthetic",

@@ -5,6 +5,7 @@ const Database = require('better-sqlite3')
 const {
   sendZip,
   permutationsZipFiles,
+  randomBatchFiles,
   registerGenGpkgRoutes
 } = require('../app/routes/gen-gpkg')
 const { makeWorkbookBuffer } = require('./helpers/metric-workbook')
@@ -456,3 +457,103 @@ test('the form labels the flaws and purposes only one template has', async () =>
     }
   )
 })
+
+test('randomBatchFiles numbers each file and records its random settings', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 3,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre: [530000, 180000]
+  })
+
+  assert.deepEqual(
+    files.map((f) => f.filenameHint),
+    ['random-1.gpkg', 'random-2.gpkg', 'random-3.gpkg', 'manifest.json']
+  )
+  for (const file of files.slice(0, 3)) {
+    assert.deepEqual(file.buffer.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  }
+
+  const manifest = JSON.parse(files[3].buffer.toString())
+  assert.equal(manifest.format, gen.FORMAT_BNG_SERVICE)
+  assert.equal(manifest.files.length, 3)
+  for (const entry of manifest.files) {
+    assert.ok(Number.isInteger(entry.seed))
+    assert.ok(entry.numParcels >= 5 && entry.numParcels <= 150)
+    assert.ok(entry.numTrees >= 0 && entry.numTrees <= 40)
+    assert.deepEqual(entry.irreplaceableLayers, [])
+    assert.equal(typeof entry.templateFeatures, 'boolean')
+    if (entry.templateFeatures) {
+      assert.deepEqual(Object.keys(entry.worseHabitatCounts), gen.WORSE_KINDS)
+    } else {
+      assert.equal(entry.worseHabitatCounts, undefined)
+    }
+  }
+})
+
+test('a random file is rebuilt byte for byte from its manifest settings', async () => {
+  const gen = await import('bng-library')
+  const centre = [530000, 180000]
+  const files = randomBatchFiles(gen, {
+    count: 1,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre
+  })
+  const { file, ...settings } = JSON.parse(files[1].buffer.toString()).files[0]
+
+  const again = gen.generateSyntheticGpkg({
+    ...settings,
+    centre,
+    format: gen.FORMAT_BNG_SERVICE
+  })
+  assert.equal(file, 'random-1.gpkg')
+  assert.equal(Buffer.compare(again.buffer, files[0].buffer), 0)
+})
+
+test('randomBatchFiles writes the Natural England template when asked', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 2,
+    format: gen.FORMAT_LEGACY,
+    centre: [530000, 180000]
+  })
+
+  const manifest = JSON.parse(files[2].buffer.toString())
+  assert.equal(manifest.format, gen.FORMAT_LEGACY)
+  assert.equal(manifest.files[0].worseHabitatCounts, undefined)
+  assert.deepEqual(
+    files[0].buffer.subarray(0, SQLITE_MAGIC.length),
+    SQLITE_MAGIC
+  )
+})
+
+test('POST source=random streams a zip of the number of files asked for', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '12'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(res.headers['Content-Disposition'], /bng-random-\d+\.zip/)
+  const entries = res
+    .body()
+    .toString('latin1')
+    .match(/random-\d+\.gpkg/g)
+  assert.deepEqual(
+    [...new Set(entries)].sort(),
+    Array.from(
+      { length: 12 },
+      (_, i) => `random-${String(i + 1).padStart(2, '0')}.gpkg`
+    )
+  )
+})
+
+for (const randomCount of ['0', '201', '2.5', 'ten', '']) {
+  test(`POST source=random refuses ${JSON.stringify(randomCount)} as the number of files`, async () => {
+    const rendered = await postExpectingForm({ source: 'random', randomCount })
+
+    assert.equal(rendered.status, 400)
+    assert.match(rendered.data.error, /whole number from 1 to 200/)
+    assert.equal(rendered.data.form.randomCount, randomCount)
+  })
+}

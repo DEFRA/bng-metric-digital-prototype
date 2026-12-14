@@ -7,6 +7,7 @@
 const multer = require('multer')
 const { ZipArchive } = require('archiver')
 const { PassThrough } = require('node:stream')
+const { randomInt } = require('node:crypto')
 
 const MAX_WORKBOOK_BYTES = 25 * 1024 * 1024
 
@@ -30,6 +31,17 @@ const MAX_PARCELS = 500
 const DEFAULT_NUM_TREES = 8
 const MIN_TREES = 0
 const MAX_TREES = 500
+
+// A random batch: how many files it may hold, and the ranges each file's
+// settings are drawn from. Wide enough that files differ in size and content,
+// small enough that a batch of the most still downloads in a few seconds.
+const MIN_RANDOM_FILES = 1
+const MAX_RANDOM_FILES = 200
+const RANDOM_PARCELS = { min: 5, max: 150 }
+const RANDOM_TREES = { min: 0, max: 40 }
+const RANDOM_WORSE_PER_KIND = { min: 0, max: 3 }
+// Exclusive upper bound for a file's seed: any 32-bit integer.
+const SEED_LIMIT = 2 ** 31
 
 // Lazy-load the generator so a failed install (or wrong Node version) is
 // reported when the route is first hit, not at server startup.
@@ -362,6 +374,93 @@ function parseSeed(value) {
     : undefined
 }
 
+// A whole number from min to max inclusive.
+function randomIn({ min, max }) {
+  return randomInt(min, max + 1)
+}
+
+// A whole number from min to max, or null for anything else, so a value out of
+// range is refused rather than quietly changed.
+function parseWholeNumber(value, min, max) {
+  const trimmed = String(value ?? '').trim()
+  const parsed = Number(trimmed)
+  if (trimmed === '' || !Number.isInteger(parsed)) return null
+  return parsed >= min && parsed <= max ? parsed : null
+}
+
+// One file's settings, each drawn at random. The seed then drives every choice
+// the generator makes inside the file (habitats, conditions, interventions and
+// shapes), so the manifest's settings rebuild the same file. Files are kept
+// valid: no flaws, and no irreplaceable habitat, which the service refuses.
+function randomSettings(gen, format) {
+  const settings = {
+    seed: randomInt(SEED_LIMIT),
+    numParcels: randomIn(RANDOM_PARCELS),
+    numTrees: randomIn(RANDOM_TREES)
+  }
+  if (format !== gen.FORMAT_BNG_SERVICE) return settings
+
+  // Habitats that get worse are drawn among the template's own features, so
+  // only a file with them has any.
+  const templateFeatures = randomInt(2) === 1
+  if (!templateFeatures) {
+    return { ...settings, templateFeatures, irreplaceableLayers: [] }
+  }
+  return {
+    ...settings,
+    templateFeatures,
+    irreplaceableLayers: [],
+    worseHabitatCounts: Object.fromEntries(
+      gen.WORSE_KINDS.map((kind) => [kind, randomIn(RANDOM_WORSE_PER_KIND)])
+    )
+  }
+}
+
+// `count` files with random settings, numbered in the order generated, plus a
+// manifest.json of each file's settings. Exported so it can be unit-tested.
+function randomBatchFiles(gen, { count, format, centre }) {
+  const pad = String(count).length
+  const files = []
+  const manifest = { format, centre, files: [] }
+  for (let i = 1; i <= count; i += 1) {
+    const settings = randomSettings(gen, format)
+    const out = gen.generateSyntheticGpkg({ ...settings, centre, format })
+    const filenameHint = `random-${String(i).padStart(pad, '0')}.gpkg`
+    files.push({ buffer: out.buffer, filenameHint })
+    manifest.files.push({ file: filenameHint, ...settings })
+  }
+  files.push({
+    buffer: Buffer.from(`${JSON.stringify(manifest, null, 2)}\n`),
+    filenameHint: 'manifest.json'
+  })
+  return files
+}
+
+async function handleRandom(req, res, gen) {
+  const format = parseFormat(gen, req.body.format)
+  if (!format) {
+    return renderFormError(res, gen, req, formatError(gen))
+  }
+
+  const count = parseWholeNumber(
+    req.body.randomCount,
+    MIN_RANDOM_FILES,
+    MAX_RANDOM_FILES
+  )
+  if (count === null) {
+    return renderFormError(
+      res,
+      gen,
+      req,
+      `Enter how many GeoPackages to generate, as a whole number from ${MIN_RANDOM_FILES} to ${MAX_RANDOM_FILES}.`
+    )
+  }
+
+  const centre = parseCentre(req.body.centreEasting, req.body.centreNorthing)
+  const files = randomBatchFiles(gen, { count, format, centre })
+  return sendZip(res, files, `bng-random-${Date.now()}.zip`)
+}
+
 async function handlePermutations(req, res, gen) {
   const centre = parseCentre(req.body.centreEasting, req.body.centreNorthing)
   const seed = parseSeed(req.body.seed)
@@ -407,6 +506,9 @@ function registerGenGpkgRoutes(router) {
         if (source === 'workbook') {
           return await handleWorkbook(req, res, gen)
         }
+        if (source === 'random') {
+          return await handleRandom(req, res, gen)
+        }
         if (source === 'permutations') {
           return await handlePermutations(req, res, gen)
         }
@@ -424,4 +526,9 @@ function registerGenGpkgRoutes(router) {
   )
 }
 
-module.exports = { registerGenGpkgRoutes, sendZip, permutationsZipFiles }
+module.exports = {
+  registerGenGpkgRoutes,
+  sendZip,
+  permutationsZipFiles,
+  randomBatchFiles
+}
