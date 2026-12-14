@@ -25,7 +25,11 @@
     </p>
 
     <p class="govuk-body">
-      Workbook mode reads a filled-in Statutory Biodiversity Metric workbook and produces a matching baseline + post-intervention pair in the Natural England template, or one file in the BNG Service template.
+      Workbook mode reads a filled-in Statutory Biodiversity Metric workbook and produces a matching site.
+    </p>
+
+    <p class="govuk-body">
+      Every mode writes either template: the Natural England template, as a baseline file and a post-intervention file, or the BNG Service template, as one file that holds both.
     </p>
 
     {% set syntheticBlock %}
@@ -58,6 +62,7 @@
 
       {{ govukCheckboxes({
         name: "flaw",
+        idPrefix: "flaw-geometric",
         fieldset: { legend: { text: "Geometric flaws", classes: "govuk-fieldset__legend--s" } },
         hint: { text: "Each picks one invalid shape. Combinable, except where a flaw is marked standalone." },
         items: flawGroups.geometric
@@ -65,6 +70,7 @@
 
       {{ govukCheckboxes({
         name: "flaw",
+        idPrefix: "flaw-empty",
         fieldset: { legend: { text: "Empty-layer flaws", classes: "govuk-fieldset__legend--s" } },
         hint: { text: "Structurally valid file with one feature layer present but empty. Not combinable with geometric flaws." },
         items: flawGroups.empty
@@ -72,15 +78,48 @@
 
       {{ govukCheckboxes({
         name: "flaw",
+        idPrefix: "flaw-attribute",
         fieldset: { legend: { text: "Attribute-override flaws", classes: "govuk-fieldset__legend--s" } },
         hint: { text: "File is geometrically valid; specific column values are pinned so a single attribute validator fires. Not combinable with geometric flaws." },
         items: flawGroups.attribute
+      }) }}
+
+      {{ govukCheckboxes({
+        name: "flaw",
+        idPrefix: "flaw-lineage",
+        fieldset: { legend: { text: "Lineage flaws (BNG Service template only)", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "A post-intervention habitat's link to the baseline habitat it continues is missing or wrong." },
+        items: flawGroups.lineage
+      }) }}
+
+      {{ govukCheckboxes({
+        name: "flaw",
+        idPrefix: "flaw-degrade",
+        fieldset: { legend: { text: "Habitats that get worse (BNG Service template only)", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "A habitat or watercourse whose condition gets worse is recorded in a way the service refuses, or saves as Incomplete." },
+        items: flawGroups.degrade
+      }) }}
+
+      {{ govukCheckboxes({
+        name: "flaw",
+        idPrefix: "flaw-site-change",
+        fieldset: { legend: { text: "Site-change flaws (BNG Service template only)", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "A feature that changes its shape after intervention ends up outside the Red Line Boundary." },
+        items: flawGroups["site-change"]
+      }) }}
+
+      {{ govukCheckboxes({
+        name: "flaw",
+        idPrefix: "flaw-version",
+        fieldset: { legend: { text: "Template-version flaws (BNG Service template only)", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "The record naming the template version is missing, duplicated or names a version the service does not support." },
+        items: flawGroups.version
       }) }}
     {% endset %}
 
     {% set permutationsBlock %}
       <p class="govuk-body">
-        Generates the full scenario catalogue as paired baseline / post-intervention GeoPackages, covering every testing theme. Downloads as one .zip with a folder per purpose.
+        Generates the full scenario catalogue, covering every testing theme: a baseline and post-intervention pair per scenario in the Natural England template, or one GeoPackage per scenario in the BNG Service template. Downloads as one .zip with a folder per purpose.
       </p>
 
       <div class="govuk-form-group">
@@ -89,7 +128,7 @@
         <select class="govuk-select" id="purpose" name="purpose">
           <option value="all">All purposes</option>
           {% for p in purposes %}
-            <option value="{{ p }}">{{ p }}</option>
+            <option value="{{ p.value }}">{{ p.text }}</option>
           {% endfor %}
         </select>
       </div>
@@ -109,27 +148,9 @@
       </div>
 
       {{ govukRadios({
-        name: "format",
-        fieldset: { legend: { text: "Template format", classes: "govuk-fieldset__legend--s" } },
-        items: [
-          {
-            value: "legacy",
-            text: "Natural England template (default)",
-            hint: { text: "A baseline file and a post-intervention file." },
-            checked: not form.format or form.format == "legacy"
-          },
-          {
-            value: "bng-service",
-            text: "BNG Service template",
-            hint: { text: "One file that holds the baseline and the post-intervention habitats. \"Baseline only\" leaves the post-intervention layers empty; the other two choices give the same file." },
-            checked: form.format == "bng-service"
-          }
-        ]
-      }) }}
-
-      {{ govukRadios({
         name: "mode",
         fieldset: { legend: { text: "Which gpkgs to produce?", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "In the BNG Service template, \"Baseline only\" leaves the post-intervention layers empty; the other two choices give the same file." },
         items: [
           { value: "both", text: "Both — baseline and post-intervention (default)", checked: true },
           { value: "baseline", text: "Baseline only" },
@@ -149,6 +170,25 @@
 
     <form action="/test-data/gen-gpkg" method="post" enctype="multipart/form-data" novalidate>
       <input type="hidden" name="_csrf" value="{{ csrfToken }}">
+
+      {{ govukRadios({
+        name: "format",
+        fieldset: { legend: { text: "Template format", classes: "govuk-fieldset__legend--m" } },
+        items: [
+          {
+            value: "legacy",
+            text: "Natural England template (default)",
+            hint: { text: "A baseline file and a post-intervention file. The service takes it with the service-template flag off." },
+            checked: not form.format or form.format == "legacy"
+          },
+          {
+            value: "bng-service",
+            text: "BNG Service template",
+            hint: { text: "One file that holds the baseline and the post-intervention habitats. The service takes it with the service-template flag on." },
+            checked: form.format == "bng-service"
+          }
+        ]
+      }) }}
 
       {{ govukRadios({
         name: "source",

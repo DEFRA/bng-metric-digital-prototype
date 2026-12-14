@@ -249,3 +249,183 @@ test('POST source=workbook with no format keeps the legacy baseline and post-int
   assert.equal(res.headers['Content-Type'], 'application/zip')
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
+
+// Post a form through the route, expecting it to re-render the form.
+async function postExpectingForm(body) {
+  const handler = getPostHandler()
+  const rendered = {}
+  const res = {
+    status(code) {
+      rendered.status = code
+      return res
+    },
+    render(view, data) {
+      rendered.view = view
+      rendered.data = data
+    }
+  }
+
+  await handler({ body }, res, (err) => {
+    if (err) throw err
+  })
+  return rendered
+}
+
+// Post a form through the route and collect the download.
+async function postExpectingDownload(body) {
+  const handler = getPostHandler()
+  const res = makeFakeRes()
+  const finished = new Promise((resolve) => res.on('finish', resolve))
+
+  await handler({ body }, res, (err) => {
+    if (err) throw err
+  })
+  await finished
+  return res
+}
+
+test('permutationsZipFiles maps each BNG Service template scenario to one gpkg plus a manifest', async () => {
+  const gen = await import('bng-library')
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_BNG_SERVICE
+  })
+  const files = permutationsZipFiles(result)
+
+  assert.equal(files.length, result.scenarios.length + 1)
+  assert.ok(
+    files.some((f) => f.filenameHint === 'net-gain/net-gain-met.gpkg'),
+    'one GeoPackage per scenario, in its purpose/ folder'
+  )
+  assert.ok(files.some((f) => f.filenameHint === 'manifest.json'))
+})
+
+test('POST source=permutations format=bng-service streams a zip of BNG Service template files', async () => {
+  const res = await postExpectingDownload({
+    source: 'permutations',
+    format: 'bng-service',
+    purpose: 'vertical-area',
+    seed: '3'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(res.headers['Content-Disposition'], /bng-permutations-\d+\.zip/)
+})
+
+test('POST source=permutations refuses a purpose the chosen template has no scenarios for', async () => {
+  const rendered = await postExpectingForm({
+    source: 'permutations',
+    format: 'legacy',
+    purpose: 'vertical-area'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /Natural England template has no vertical-area scenarios/
+  )
+})
+
+test('POST source=permutations refuses a format the generator does not know', async () => {
+  const rendered = await postExpectingForm({
+    source: 'permutations',
+    format: 'shapefile'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(rendered.data.error, /legacy, bng-service/)
+})
+
+test('POST source=synthetic format=bng-service downloads one BNG Service template GeoPackage', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '5',
+    flaw: ['_unchecked', 'lineage-parent-missing']
+  })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /filename="bng-service-test-data-lineage-parent-missing-[\d-]+\.gpkg"/
+  )
+  assert.ok(countRows(out, 'Area Habitats Post-Intervention') > 0)
+})
+
+test('POST source=synthetic format=bng-service zips several files', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '5',
+    count: '2'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(
+    res.headers['Content-Disposition'],
+    /bng-test-data-bundle-\d+\.zip/
+  )
+})
+
+test('POST source=synthetic refuses a flaw the chosen template cannot write', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'legacy',
+    flaw: ['lineage-parent-missing', 'no-trees']
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /Natural England template cannot be generated with: lineage-parent-missing\./
+  )
+})
+
+test('POST source=synthetic refuses a format the generator does not know', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(rendered.data.error, /legacy, bng-service/)
+})
+
+test('the form labels the flaws and purposes only one template has', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+  const { flawGroups, purposes } = rendered.data
+  const flaw = (group, name) => flawGroups[group].find((f) => f.value === name)
+
+  assert.match(
+    flaw('lineage', 'lineage-parent-missing').text,
+    /\(BNG Service template only\)$/
+  )
+  assert.match(
+    flaw('attribute', 'tree-count-not-whole').text,
+    /\(Natural England template only\)$/
+  )
+  assert.equal(flaw('geometric', 'parcel-too-small').text, 'parcel-too-small')
+  assert.match(
+    flaw('geometric', 'iggi-outside').hint.text,
+    /triggers IGGIS_OUTSIDE_REDLINE in the Natural England template, triggers VERTICAL_HABITATS_OUTSIDE_REDLINE in the BNG Service template$/
+  )
+  assert.deepEqual(
+    purposes.find((p) => p.value === 'vertical-area'),
+    {
+      value: 'vertical-area',
+      text: 'vertical-area (BNG Service template only)'
+    }
+  )
+  assert.deepEqual(
+    purposes.find((p) => p.value === 'net-gain'),
+    {
+      value: 'net-gain',
+      text: 'net-gain'
+    }
+  )
+})

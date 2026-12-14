@@ -65,27 +65,94 @@ function normaliseFlawsField(value) {
   return []
 }
 
-function groupFlaws(flaws) {
-  const toItem = (f) => ({
-    value: f.name,
-    text: f.name + (f.standalone ? ' (standalone)' : ''),
-    hint: { text: `${f.description} — triggers ${f.errorCode}` }
-  })
-  return {
-    geometric: flaws.filter((f) => f.category === 'geometric').map(toItem),
-    empty: flaws.filter((f) => f.category === 'empty').map(toItem),
-    attribute: flaws.filter((f) => f.category === 'attribute').map(toItem)
+// Each template format's name, as the form and its errors give it.
+const FORMAT_NAMES = {
+  legacy: 'Natural England template',
+  'bng-service': 'BNG Service template'
+}
+
+// Prefixed to a flaw's error code in its hint; a flaw the service accepts
+// carries a bracketed explanation in place of a code, so it reads on its own.
+function triggers(errorCode) {
+  return errorCode.startsWith('(') ? errorCode : `triggers ${errorCode}`
+}
+
+// What a flaw does and what the service makes of it, in each format when the
+// two formats trigger different error codes.
+function flawHint(legacy, service) {
+  const flaw = legacy ?? service
+  if (legacy && service && legacy.errorCode !== service.errorCode) {
+    return `${flaw.description} — ${triggers(legacy.errorCode)} in the ${FORMAT_NAMES.legacy}, ${triggers(service.errorCode)} in the ${FORMAT_NAMES['bng-service']}`
   }
+  return `${flaw.description} — ${triggers(flaw.errorCode)}`
+}
+
+function onlyInSuffix(inLegacy, inService) {
+  if (inLegacy && inService) return ''
+  return ` (${inLegacy ? FORMAT_NAMES.legacy : FORMAT_NAMES['bng-service']} only)`
+}
+
+// One checkbox list for both formats, grouped by category, so the form need
+// not change with the format chosen: a flaw only one format can write says so,
+// and the POST refuses it in the other.
+function groupFlaws(gen) {
+  const legacy = new Map(gen.listFlaws().map((f) => [f.name, f]))
+  const service = new Map(
+    gen.listFlaws({ format: gen.FORMAT_BNG_SERVICE }).map((f) => [f.name, f])
+  )
+  const groups = {}
+  for (const name of new Set([...legacy.keys(), ...service.keys()])) {
+    const flaw = legacy.get(name) ?? service.get(name)
+    groups[flaw.category] ??= []
+    groups[flaw.category].push({
+      value: name,
+      text:
+        name +
+        (flaw.standalone ? ' (standalone)' : '') +
+        onlyInSuffix(legacy.has(name), service.has(name)),
+      hint: { text: flawHint(legacy.get(name), service.get(name)) }
+    })
+  }
+  return groups
+}
+
+function purposesIn(gen, format) {
+  const { scenarios } = gen.generatePermutations({ format, manifestOnly: true })
+  return new Set(scenarios.map((s) => s.purpose))
+}
+
+// The permutation purposes, each labelled with the format it is limited to.
+function purposeOptions(gen) {
+  const legacy = purposesIn(gen, gen.FORMAT_LEGACY)
+  const service = purposesIn(gen, gen.FORMAT_BNG_SERVICE)
+  return gen.PERMUTATION_PURPOSES.map((purpose) => ({
+    value: purpose,
+    text: purpose + onlyInSuffix(legacy.has(purpose), service.has(purpose))
+  }))
+}
+
+function formOptions(gen) {
+  return { flawGroups: groupFlaws(gen), purposes: purposeOptions(gen) }
 }
 
 // Re-render the form with an error, keeping the options and the user's input.
 function renderFormError(res, gen, req, error) {
   return res.status(400).render('gen-gpkg/index', {
-    flawGroups: groupFlaws(gen.listFlaws()),
-    purposes: gen.PERMUTATION_PURPOSES,
+    ...formOptions(gen),
     error,
     form: req.body
   })
+}
+
+// The template format asked for: the legacy one when none was chosen, null
+// for one the generator does not know.
+function parseFormat(gen, value) {
+  const format = value || gen.FORMAT_LEGACY
+  return gen.VALID_FORMATS.has(format) ? format : null
+}
+
+function formatError(gen) {
+  return `Format must be one of: ${[...gen.VALID_FORMATS].join(', ')}`
 }
 
 function sendBuffer(res, { buffer, filenameHint }) {
@@ -132,6 +199,21 @@ async function handleSynthetic(req, res, gen) {
   const centre = parseCentre(req.body.centreEasting, req.body.centreNorthing)
   const bad = req.body.bad === 'on' || req.body.bad === 'true'
   const flaws = normaliseFlawsField(req.body.flaw)
+  const format = parseFormat(gen, req.body.format)
+  if (!format) {
+    return renderFormError(res, gen, req, formatError(gen))
+  }
+
+  const available = new Set(gen.listFlaws({ format }).map((f) => f.name))
+  const unavailable = flaws.filter((name) => !available.has(name))
+  if (unavailable.length > 0) {
+    return renderFormError(
+      res,
+      gen,
+      req,
+      `The ${FORMAT_NAMES[format]} cannot be generated with: ${unavailable.join(', ')}. Choose the other template, or clear those flaws.`
+    )
+  }
 
   // Single file: stream the gpkg directly.
   if (count === 1) {
@@ -140,7 +222,8 @@ async function handleSynthetic(req, res, gen) {
       numTrees,
       centre,
       bad,
-      flaws
+      flaws,
+      format
     })
     return sendBuffer(res, out)
   }
@@ -158,7 +241,8 @@ async function handleSynthetic(req, res, gen) {
       numTrees,
       centre,
       bad,
-      flaws
+      flaws,
+      format
     })
     const indexSuffix = `-${String(i + 1).padStart(pad, '0')}`
     out.filenameHint = out.filenameHint.replace(
@@ -190,14 +274,9 @@ async function handleWorkbook(req, res, gen) {
     )
   }
 
-  const format = req.body.format || gen.FORMAT_LEGACY
-  if (!gen.VALID_FORMATS.has(format)) {
-    return renderFormError(
-      res,
-      gen,
-      req,
-      `Format must be one of: ${[...gen.VALID_FORMATS].join(', ')}`
-    )
+  const format = parseFormat(gen, req.body.format)
+  if (!format) {
+    return renderFormError(res, gen, req, formatError(gen))
   }
 
   const strict = req.body.strict === 'on' || req.body.strict === 'true'
@@ -236,10 +315,19 @@ async function handleWorkbook(req, res, gen) {
 
 // Flatten generated scenarios into the { buffer, filenameHint } entries sendZip
 // expects, preserving the purpose/ folder layout, and append a manifest.json
-// describing the set. Pure and exported so it can be unit-tested.
+// describing the set. A BNG Service template scenario is one GeoPackage; a
+// legacy one is a baseline and post-intervention pair. Pure and exported so it
+// can be unit-tested.
 function permutationsZipFiles({ scenarios, manifest }) {
   const files = []
   for (const scenario of scenarios) {
+    if (scenario.geoPackage) {
+      files.push({
+        buffer: scenario.geoPackage.buffer,
+        filenameHint: scenario.geoPackage.path
+      })
+      continue
+    }
     files.push({
       buffer: scenario.baseline.buffer,
       filenameHint: scenario.baseline.path
@@ -283,7 +371,20 @@ async function handlePermutations(req, res, gen) {
       ? requested
       : undefined
 
-  const result = gen.generatePermutations({ seed, only, centre })
+  const format = parseFormat(gen, req.body.format)
+  if (!format) {
+    return renderFormError(res, gen, req, formatError(gen))
+  }
+
+  const result = gen.generatePermutations({ seed, only, centre, format })
+  if (result.scenarios.length === 0) {
+    return renderFormError(
+      res,
+      gen,
+      req,
+      `The ${FORMAT_NAMES[format]} has no ${only} scenarios. Choose the other template, or another purpose.`
+    )
+  }
   const files = permutationsZipFiles(result)
   return sendZip(res, files, `bng-permutations-${Date.now()}.zip`)
 }
@@ -291,10 +392,7 @@ async function handlePermutations(req, res, gen) {
 function registerGenGpkgRoutes(router) {
   router.get('/test-data/gen-gpkg', async function (req, res) {
     const gen = await getGenerator()
-    res.render('gen-gpkg/index', {
-      flawGroups: groupFlaws(gen.listFlaws()),
-      purposes: gen.PERMUTATION_PURPOSES
-    })
+    res.render('gen-gpkg/index', formOptions(gen))
   })
 
   router.post(
