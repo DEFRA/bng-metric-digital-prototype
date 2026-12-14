@@ -146,10 +146,10 @@ function renderFormError(res, gen, req, error) {
   })
 }
 
-// The template format asked for: the legacy one when none was chosen, null
-// for one the generator does not know.
+// The template format asked for: the BNG Service template when none was
+// chosen, as in the library, and null for one the generator does not know.
 function parseFormat(gen, value) {
-  const format = value || gen.FORMAT_LEGACY
+  const format = value || gen.FORMAT_BNG_SERVICE
   return gen.VALID_FORMATS.has(format) ? format : null
 }
 

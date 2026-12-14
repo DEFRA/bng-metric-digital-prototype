@@ -29,7 +29,7 @@
     </p>
 
     <p class="govuk-body">
-      Every mode writes either template: the Natural England template, as a baseline file and a post-intervention file, or the BNG Service template, as one file that holds both.
+      Every mode writes either template: the BNG Service template, as one file that holds the baseline and the post-intervention habitats, or the Natural England template, as a baseline file and a post-intervention file.
     </p>
 
     {% set syntheticBlock %}
@@ -176,16 +176,16 @@
         fieldset: { legend: { text: "Template format", classes: "govuk-fieldset__legend--m" } },
         items: [
           {
-            value: "legacy",
-            text: "Natural England template (default)",
-            hint: { text: "A baseline file and a post-intervention file. The service takes it with the service-template flag off." },
-            checked: not form.format or form.format == "legacy"
+            value: "bng-service",
+            text: "BNG Service template (default)",
+            hint: { text: "One file that holds the baseline and the post-intervention habitats. The service takes it with the service-template flag on." },
+            checked: not form.format or form.format == "bng-service"
           },
           {
-            value: "bng-service",
-            text: "BNG Service template",
-            hint: { text: "One file that holds the baseline and the post-intervention habitats. The service takes it with the service-template flag on." },
-            checked: form.format == "bng-service"
+            value: "legacy",
+            text: "Natural England template",
+            hint: { text: "A baseline file and a post-intervention file. The service takes it with the service-template flag off." },
+            checked: form.format == "legacy"
           }
         ]
       }) }}

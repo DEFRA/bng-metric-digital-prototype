@@ -258,8 +258,19 @@ test('POST source=workbook format=bng-service mode=baseline leaves the post-inte
   assert.equal(countRows(out, 'Area Habitats Post-Intervention'), 0)
 })
 
-test('POST source=workbook with no format keeps the legacy baseline and post-intervention zip', async () => {
+test('POST source=workbook with no format downloads one BNG Service template GeoPackage', async () => {
   const res = await postWorkbook({ mode: 'both' })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /filename="metric-bng-service-[\d-]+\.gpkg"/
+  )
+})
+
+test('POST source=workbook format=legacy keeps the baseline and post-intervention zip', async () => {
+  const res = await postWorkbook({ format: 'legacy', mode: 'both' })
 
   assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
   assert.equal(res.headers['Content-Type'], 'application/zip')
