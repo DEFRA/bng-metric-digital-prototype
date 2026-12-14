@@ -486,7 +486,9 @@ export function cardValues(feature) {
   const baselineGroup = proposedType !== null
 
   return {
-    ref: text(properties['Parcel Ref']) ?? '—',
+    // Parcel Ref in the Natural England template, Habitat Ref in the BNG
+    // Service one.
+    ref: text(properties['Parcel Ref']) ?? text(properties['Habitat Ref']) ?? '—',
     type: proposedType ?? text(properties['Baseline Habitat Type']) ?? '—',
     broadType: activeValue(properties, 'Broad Habitat Type'),
     condition: activeValue(properties, 'Condition'),

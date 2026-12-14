@@ -21,6 +21,14 @@ const {
 //const { isWithinUK, getLPA, getNCA, getLNRS } = require('../lib/arcgis-queries')
 const { isWithinUK } = require('../lib/arcgis-queries')
 const { annotateParcelAdjacency } = require('./on-site-baseline')
+const {
+  commentKey,
+  commentOf,
+  isCreated,
+  isServiceFeature,
+  timingComplete,
+  timingYears
+} = require('../lib/habitat-fields')
 
 // Import metric calculation data
 const metricCalcs = require('../lib/metric-calcs')
@@ -48,6 +56,26 @@ const STRATEGIC_SIGNIFICANCE_OPTIONS = [
   { value: 'Location ecologically desirable but not in local strategy', text: 'Medium strategic significance' },
   { value: 'Formally identified in local strategy', text: 'High strategic significance' }
 ]
+
+// The BNG Service template's values: every LPA has published its LNRS, so a
+// habitat is either in it or not.
+const SERVICE_STRATEGIC_SIGNIFICANCE_OPTIONS = [
+  { value: '', text: 'Select' },
+  { value: 'Low', text: 'Low strategic significance' },
+  { value: 'High', text: 'High strategic significance' }
+]
+
+// The options for the feature's template. A stored value the list does not
+// offer is kept as an option, so an unrelated save does not erase it.
+function strategicSignificanceOptions(properties, current) {
+  const options = isServiceFeature(properties)
+    ? SERVICE_STRATEGIC_SIGNIFICANCE_OPTIONS
+    : STRATEGIC_SIGNIFICANCE_OPTIONS
+  if (current && !options.some((option) => option.value === current)) {
+    return [...options, { value: current, text: current }]
+  }
+  return options
+}
 
 /*
 const distinctivenessScores = {
@@ -537,7 +565,9 @@ function registerOnSitePostInterventionRoutes(router) {
           }
 
           // Spatial Risk is always considered as "N/A", so it doesn't affect status calculation
-          if (habitat !== null && distinctiveness !== null && condition !== null && createdInAdvance !== null && delayInStarting !== null && retentionCategory !== null){
+          // The BNG Service template leaves one timing field empty when the
+          // other is above zero, so the two are judged as a pair.
+          if (habitat !== null && distinctiveness !== null && condition !== null && timingComplete(createdInAdvance, delayInStarting) && retentionCategory !== null){
             status = 'Complete'
           }
           else if (
@@ -585,6 +615,10 @@ function registerOnSitePostInterventionRoutes(router) {
 
           // Incomplete rows should not attempt metric calculations.
           if (status === 'Complete') {
+            // A timing field left empty, because the other is above zero, is
+            // no years.
+            numericDelayInStarting ??= 0
+            numericCreatedInAdvance ??= 0
             try {
               if (retentionCategory === "Retained") {
                 //units = getRetentionUnits(fullHabitat, areaHa, condition, fullHabitatBefore, conditionBefore)
@@ -601,7 +635,7 @@ function registerOnSitePostInterventionRoutes(router) {
                   numericCreatedInAdvance
                 )
               }
-              else if (retentionCategory === "Lost") {
+              else if (isCreated(retentionCategory)) {
                 units = getCreationUnits(
                   areaHa,
                   fullHabitat,
@@ -724,7 +758,7 @@ function registerOnSitePostInterventionRoutes(router) {
         { text: parcel.habitatLabel || '' },
         { text: parcel.distinctiveness || '' },
         { text: parcel.condition || '' },
-        { text: parcel.retentionCategory === 'Lost' ? 'Created' : (parcel.retentionCategory || '') },
+        { text: isCreated(parcel.retentionCategory) ? 'Created' : (parcel.retentionCategory || '') },
         { text: statusText === 'Incomplete' ? '' : (parcel.units ? parcel.units.toFixed(2) : '0.00') },
         statusClass
           ? {
@@ -1064,7 +1098,7 @@ function registerOnSitePostInterventionRoutes(router) {
           numericDelayInStarting,
           numericCreatedInAdvance
         )
-      } else if (retentionCategory === 'Lost') {
+      } else if (isCreated(retentionCategory)) {
         habitatUnits = getCreationUnits(habitatData.areaHa, fullHabitatAfter, habitatData.condition, numericDelayInStarting, numericCreatedInAdvance)
       }
     } catch (err) {
@@ -1086,7 +1120,7 @@ function registerOnSitePostInterventionRoutes(router) {
       created_in_advance: habitatData.createdInAdvance || '',
       delay_in_starting: habitatData.delayInStarting || '',
       spatial_risk_category: habitatData.spatialRiskCategory || '',
-      comments: habitatData.props['Comments'] || null
+      comments: commentOf(habitatData.props) || null
     }
 
     // Baseline properties
@@ -1110,8 +1144,8 @@ function registerOnSitePostInterventionRoutes(router) {
 
     let baselineFullHabitat = baselineBroadHabitat + ' - ' + baselineHabitatType;
 
-    let unitsLost = habitatData.props['Retention Category'] === "Lost" ? getBaselineUnits(baselineFullHabitat, habitatData.areaHa, baselineCondition) : 0;
-    let areaLost = habitatData.props['Retention Category'] === "Lost" ? habitatData.areaHa.toFixed(4) : 0;
+    let unitsLost = isCreated(habitatData.props['Retention Category']) ? getBaselineUnits(baselineFullHabitat, habitatData.areaHa, baselineCondition) : 0;
+    let areaLost = isCreated(habitatData.props['Retention Category']) ? habitatData.areaHa.toFixed(4) : 0;
 
     // Build baseline object
     const baseline = {
@@ -1227,7 +1261,7 @@ function registerOnSitePostInterventionRoutes(router) {
           numericDelayInStarting,
           numericCreatedInAdvance
         )
-      } else if (retentionCategory === 'Lost') {
+      } else if (isCreated(retentionCategory)) {
         // habitatUnits = getCreationUnits(
         //   fullHabitatBefore,
         //   habitatData.areaHa,
@@ -1308,8 +1342,11 @@ function registerOnSitePostInterventionRoutes(router) {
       advance_or_delay: advanceOrDelay,
       years_advance: yearsAdvance,
       years_delay: yearsDelay,
-      comments: habitatData.props['Comments'] || '',
-      strategic_significance_options: STRATEGIC_SIGNIFICANCE_OPTIONS
+      comments: commentOf(habitatData.props),
+      strategic_significance_options: strategicSignificanceOptions(
+        habitatData.props,
+        habitatData.strategicSignificance
+      )
     }
 
     const validationStore = req.session.data['postInterventionHabitatEditValidation'] || {}
@@ -1591,9 +1628,19 @@ function registerOnSitePostInterventionRoutes(router) {
       delayInStartingToSave = '0'
     }
 
+    // The BNG Service template leaves the timing field that does not apply
+    // empty when the other is above zero.
+    if (isServiceFeature(feature.properties)) {
+      if (timingYears(createdInAdvanceToSave) > 0) {
+        delayInStartingToSave = null
+      } else if (timingYears(delayInStartingToSave) > 0) {
+        createdInAdvanceToSave = null
+      }
+    }
+
     feature.properties['Habitat created in advance/years'] = createdInAdvanceToSave
     feature.properties['Delay in starting habitat creation/years'] = delayInStartingToSave
-    feature.properties['Comments'] = req.body.comments || ''
+    feature.properties[commentKey(feature.properties)] = req.body.comments || ''
 
     // Calculate post-intervention units based on Baseline Retention Category
     const retentionCategory = feature.properties['Retention Category'] || null
@@ -1625,7 +1672,7 @@ function registerOnSitePostInterventionRoutes(router) {
     // Parse time values (use derived advance/delay values from form)
     let numericDelayInStarting = 0
     let numericCreatedInAdvance = 0
-    if (delayInStartingToSave !== '') {
+    if (delayInStartingToSave !== '' && delayInStartingToSave !== null) {
       if (delayInStartingToSave === '30+') {
         numericDelayInStarting = 30
       } else {
@@ -1633,7 +1680,7 @@ function registerOnSitePostInterventionRoutes(router) {
         numericDelayInStarting = isNaN(parsedDelay) ? 0 : parsedDelay
       }
     }
-    if (createdInAdvanceToSave !== '') {
+    if (createdInAdvanceToSave !== '' && createdInAdvanceToSave !== null) {
       if (createdInAdvanceToSave === '30+') {
         numericCreatedInAdvance = 30
       } else {
@@ -1658,7 +1705,7 @@ function registerOnSitePostInterventionRoutes(router) {
           numericDelayInStarting,
           numericCreatedInAdvance
         )
-      } else if (retentionCategory === 'Lost') {
+      } else if (isCreated(retentionCategory)) {
         // units = getCreationUnits(
         //   fullHabitatBefore,
         //   areaHa,

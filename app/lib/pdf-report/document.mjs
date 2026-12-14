@@ -571,7 +571,9 @@ function buildHabitatRow({
   const properties = feature.properties
   const areaHectares = polygonAreaSqm(feature.geometry) / 10_000
   const values = {
-    ref: properties['Parcel Ref'] ?? '—',
+    // Parcel Ref in the Natural England template, Habitat Ref in the BNG
+    // Service one.
+    ref: properties['Parcel Ref'] ?? properties['Habitat Ref'] ?? '—',
     type:
       properties['Proposed Habitat Type'] ??
       properties['Baseline Habitat Type'] ??
