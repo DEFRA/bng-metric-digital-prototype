@@ -112,7 +112,11 @@ test('sendZip streams a valid multi-entry zip and sets download headers', async 
 
 test('permutationsZipFiles maps each scenario to two gpkgs plus a manifest', async () => {
   const gen = await import('bng-library')
-  const result = gen.generatePermutations({ only: 'net-gain', seed: 1 })
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_LEGACY
+  })
   const files = permutationsZipFiles(result)
 
   // two GeoPackages per scenario, plus a single manifest.json.
@@ -135,7 +139,11 @@ test('permutationsZipFiles maps each scenario to two gpkgs plus a manifest', asy
 
 test('permutations bundle streams as a valid zip', async () => {
   const gen = await import('bng-library')
-  const result = gen.generatePermutations({ only: 'net-gain', seed: 1 })
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_LEGACY
+  })
   const files = permutationsZipFiles(result)
 
   const res = makeFakeRes()
@@ -149,8 +157,16 @@ test('permutations bundle streams as a valid zip', async () => {
 
 test('generatePermutations is byte-reproducible for the same seed', async () => {
   const gen = await import('bng-library')
-  const a = gen.generatePermutations({ only: 'net-gain', seed: 5 })
-  const b = gen.generatePermutations({ only: 'net-gain', seed: 5 })
+  const a = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 5,
+    format: gen.FORMAT_LEGACY
+  })
+  const b = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 5,
+    format: gen.FORMAT_LEGACY
+  })
   assert.equal(
     Buffer.compare(
       a.scenarios[0].postIntervention.buffer,

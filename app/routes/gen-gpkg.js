@@ -96,7 +96,9 @@ function onlyInSuffix(inLegacy, inService) {
 // not change with the format chosen: a flaw only one format can write says so,
 // and the POST refuses it in the other.
 function groupFlaws(gen) {
-  const legacy = new Map(gen.listFlaws().map((f) => [f.name, f]))
+  const legacy = new Map(
+    gen.listFlaws({ format: gen.FORMAT_LEGACY }).map((f) => [f.name, f])
+  )
   const service = new Map(
     gen.listFlaws({ format: gen.FORMAT_BNG_SERVICE }).map((f) => [f.name, f])
   )
