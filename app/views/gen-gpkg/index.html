@@ -25,7 +25,7 @@
     </p>
 
     <p class="govuk-body">
-      Random batch mode generates up to 200 synthetic GeoPackages at once, each with its own random settings.
+      Random batch mode generates up to 200 synthetic GeoPackages at once, each with its own random settings, as many of them with a flaw as you ask for.
     </p>
 
     <p class="govuk-body">
@@ -110,13 +110,19 @@
 
     {% set randomBlock %}
       <p class="govuk-body">
-        Generates a batch of valid GeoPackages whose content is drawn at random, file by file: how many habitat parcels and trees, the habitats, their conditions and interventions, and, in the BNG Service template, how many habitats get worse and whether the template's extra features are included. Downloads as one .zip with a manifest.json of each file's settings, seed included, so any file can be made again.
+        Generates a batch of GeoPackages whose content is drawn at random, file by file: how many habitat parcels and trees, the habitats, their conditions and interventions, and, in the BNG Service template, how many habitats get worse and whether the template's extra features are included. Downloads as one .zip with a manifest.json of each file's settings, seed included, so any file can be made again.
       </p>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="randomCount">Number of GeoPackages</label>
         <div class="govuk-hint">A whole number from 1 to 200.</div>
         <input class="govuk-input govuk-input--width-5" id="randomCount" name="randomCount" type="number" step="1" min="1" max="200" value="{{ form.randomCount or 10 }}">
+      </div>
+
+      <div class="govuk-form-group">
+        <label class="govuk-label" for="flawedCount">How many of them should contain flaws</label>
+        <div class="govuk-hint">From 0 up to the number of GeoPackages. Each flawed file, chosen at random, carries one random flaw the service refuses, and its name ends with the flaw's. The manifest gives the error the service should refuse it with. The rest are valid. Leave at 0 for a batch of valid files.</div>
+        <input class="govuk-input govuk-input--width-5" id="flawedCount" name="flawedCount" type="number" step="1" min="0" max="200" value="{{ form.flawedCount or 0 }}">
       </div>
     {% endset %}
 

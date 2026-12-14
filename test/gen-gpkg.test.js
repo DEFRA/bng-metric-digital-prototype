@@ -455,7 +455,7 @@ test('the form labels the flaws and purposes only one template has', async () =>
   assert.equal(flaw('geometric', 'parcel-too-small').text, 'parcel-too-small')
   assert.match(
     flaw('geometric', 'iggi-outside').hint.text,
-    /triggers IGGIS_OUTSIDE_REDLINE in the Natural England template, triggers VERTICAL_HABITATS_OUTSIDE_REDLINE in the BNG Service template$/
+    /triggers GPKG_UNEXPECTED_FEATURE_LAYER in the Natural England template, triggers VERTICAL_HABITATS_OUTSIDE_REDLINE in the BNG Service template$/
   )
   assert.deepEqual(
     purposes.find((p) => p.value === 'vertical-area'),
@@ -618,7 +618,11 @@ test('POST source=synthetic shows a flaw the site cannot carry as a form error',
   })
 
   assert.equal(rendered.status, 400)
-  assert.match(rendered.data.error, /lineage-parent-wrong needs at least two/)
+  // Which check the one random parcel fails first depends on what it draws.
+  assert.match(
+    rendered.data.error,
+    /lineage-parent-wrong needs at least two|a lineage flaw needs a Retained or Enhanced/
+  )
 })
 
 test('POST source=synthetic refuses a baseline-only flaw without the baseline stage', async () => {
@@ -652,3 +656,77 @@ test('POST source=synthetic stage=baseline writes a baseline-only flaw', async (
   )
   assert.equal(countRows(out, 'Area Habitats Post-Intervention'), 0)
 })
+
+test('POST source=random flaws the number of files asked for', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 10,
+    flawedCount: 4,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre: [530000, 180000]
+  })
+  const manifest = JSON.parse(files.at(-1).buffer.toString())
+  const flawed = manifest.files.filter((entry) => entry.flaws)
+
+  assert.equal(flawed.length, 4)
+  for (const entry of flawed) {
+    assert.match(entry.file, new RegExp(`-${entry.flaws[0]}\\.gpkg$`))
+    assert.match(entry.expectedError, /^[A-Z_]+$/)
+  }
+  assert.deepEqual(
+    files.slice(0, -1).map((f) => f.filenameHint),
+    manifest.files.map((e) => e.file)
+  )
+})
+
+test('POST source=random with flawedCount streams a zip with the flawed files named', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '6',
+    flawedCount: '6'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  const names = res
+    .body()
+    .toString('latin1')
+    .match(/random-\d+-[a-z-]+\.gpkg/g)
+  assert.equal(new Set(names).size, 6, 'every file is named for its flaw')
+})
+
+test('POST source=random with a blank flawedCount gives valid files only', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '3',
+    flawedCount: ''
+  })
+
+  const names = new Set(
+    res
+      .body()
+      .toString('latin1')
+      .match(/random-\d+[a-z-]*\.gpkg/g)
+  )
+  assert.deepEqual([...names].sort(), [
+    'random-1.gpkg',
+    'random-2.gpkg',
+    'random-3.gpkg'
+  ])
+})
+
+for (const flawedCount of ['-1', '11', '2.5', 'some']) {
+  test(`POST source=random refuses ${JSON.stringify(flawedCount)} flawed files out of 10`, async () => {
+    const rendered = await postExpectingForm({
+      source: 'random',
+      randomCount: '10',
+      flawedCount
+    })
+
+    assert.equal(rendered.status, 400)
+    assert.match(
+      rendered.data.error,
+      /how many of the 10 GeoPackages should contain flaws, as a whole number from 0 to 10/
+    )
+    assert.equal(rendered.data.form.flawedCount, flawedCount)
+  })
+}
