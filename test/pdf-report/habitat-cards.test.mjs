@@ -181,3 +181,16 @@ test('the label column fits the longest label, and leaves the value room', () =>
   assert.ok(width >= widest, 'a label that wraps is drawn through the line below it')
   assert.ok(width < textWidth / 2, 'and the value column must stay the wider of the two')
 })
+
+test('a BNG Service template parcel is headed by its Habitat Ref', () => {
+  const feature = { properties: { 'Habitat Ref': 'H007' } }
+  assert.equal(cardValues(feature).ref, 'H007')
+})
+
+test('a Parcel Ref is preferred, and a parcel with neither shows a dash', () => {
+  assert.equal(
+    cardValues({ properties: { 'Parcel Ref': 'P1', 'Habitat Ref': 'H1' } }).ref,
+    'P1'
+  )
+  assert.equal(cardValues({ properties: {} }).ref, '—')
+})

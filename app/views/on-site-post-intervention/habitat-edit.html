@@ -717,7 +717,8 @@
           var key
           if (retentionCategory === 'Enhanced') {
             key = 'Enhancement'
-          } else if (retentionCategory === 'Lost') {
+          } else if (retentionCategory === 'Lost' || retentionCategory === 'Created') {
+            // Lost in the Natural England template, Created in the BNG Service one
             key = 'Creation'
           } else {
             standardDifficultySpan.textContent = '-'

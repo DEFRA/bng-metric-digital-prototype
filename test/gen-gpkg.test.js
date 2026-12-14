@@ -5,6 +5,7 @@ const Database = require('better-sqlite3')
 const {
   sendZip,
   permutationsZipFiles,
+  randomBatchFiles,
   registerGenGpkgRoutes
 } = require('../app/routes/gen-gpkg')
 const { makeWorkbookBuffer } = require('./helpers/metric-workbook')
@@ -112,7 +113,11 @@ test('sendZip streams a valid multi-entry zip and sets download headers', async 
 
 test('permutationsZipFiles maps each scenario to two gpkgs plus a manifest', async () => {
   const gen = await import('bng-library')
-  const result = gen.generatePermutations({ only: 'net-gain', seed: 1 })
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_LEGACY
+  })
   const files = permutationsZipFiles(result)
 
   // two GeoPackages per scenario, plus a single manifest.json.
@@ -135,7 +140,11 @@ test('permutationsZipFiles maps each scenario to two gpkgs plus a manifest', asy
 
 test('permutations bundle streams as a valid zip', async () => {
   const gen = await import('bng-library')
-  const result = gen.generatePermutations({ only: 'net-gain', seed: 1 })
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_LEGACY
+  })
   const files = permutationsZipFiles(result)
 
   const res = makeFakeRes()
@@ -149,8 +158,16 @@ test('permutations bundle streams as a valid zip', async () => {
 
 test('generatePermutations is byte-reproducible for the same seed', async () => {
   const gen = await import('bng-library')
-  const a = gen.generatePermutations({ only: 'net-gain', seed: 5 })
-  const b = gen.generatePermutations({ only: 'net-gain', seed: 5 })
+  const a = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 5,
+    format: gen.FORMAT_LEGACY
+  })
+  const b = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 5,
+    format: gen.FORMAT_LEGACY
+  })
   assert.equal(
     Buffer.compare(
       a.scenarios[0].postIntervention.buffer,
@@ -211,7 +228,10 @@ test('POST source=workbook refuses a format the generator does not know', async 
   assert.match(rendered.data.error, /legacy, bng-service/)
   assert.deepEqual(rendered.data.form, req.body, 'the form values are kept')
   assert.ok(rendered.data.purposes.length > 0, 'the purposes are listed')
-  assert.ok(rendered.data.flawGroups.geometric.length > 0, 'flaws are listed')
+  assert.ok(
+    rendered.data.flawGroups.some((g) => g.category === 'geometric'),
+    'flaws are listed'
+  )
 })
 
 test('POST source=workbook format=bng-service downloads one GeoPackage with both stages', async () => {
@@ -242,10 +262,538 @@ test('POST source=workbook format=bng-service mode=baseline leaves the post-inte
   assert.equal(countRows(out, 'Area Habitats Post-Intervention'), 0)
 })
 
-test('POST source=workbook with no format keeps the legacy baseline and post-intervention zip', async () => {
+test('POST source=workbook with no format downloads one BNG Service template GeoPackage', async () => {
   const res = await postWorkbook({ mode: 'both' })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /filename="metric-bng-service-[\d-]+\.gpkg"/
+  )
+})
+
+test('POST source=workbook format=legacy keeps the baseline and post-intervention zip', async () => {
+  const res = await postWorkbook({ format: 'legacy', mode: 'both' })
 
   assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
   assert.equal(res.headers['Content-Type'], 'application/zip')
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
+
+// Post a form through the route, expecting it to re-render the form.
+async function postExpectingForm(body) {
+  const handler = getPostHandler()
+  const rendered = {}
+  const res = {
+    status(code) {
+      rendered.status = code
+      return res
+    },
+    render(view, data) {
+      rendered.view = view
+      rendered.data = data
+    }
+  }
+
+  await handler({ body }, res, (err) => {
+    if (err) throw err
+  })
+  return rendered
+}
+
+// Post a form through the route and collect the download.
+async function postExpectingDownload(body) {
+  const handler = getPostHandler()
+  const res = makeFakeRes()
+  const finished = new Promise((resolve) => res.on('finish', resolve))
+
+  await handler({ body }, res, (err) => {
+    if (err) throw err
+  })
+  await finished
+  return res
+}
+
+test('permutationsZipFiles maps each BNG Service template scenario to one gpkg plus a manifest', async () => {
+  const gen = await import('bng-library')
+  const result = gen.generatePermutations({
+    only: 'net-gain',
+    seed: 1,
+    format: gen.FORMAT_BNG_SERVICE
+  })
+  const files = permutationsZipFiles(result)
+
+  assert.equal(files.length, result.scenarios.length + 1)
+  assert.ok(
+    files.some((f) => f.filenameHint === 'net-gain/net-gain-met.gpkg'),
+    'one GeoPackage per scenario, in its purpose/ folder'
+  )
+  assert.ok(files.some((f) => f.filenameHint === 'manifest.json'))
+})
+
+test('POST source=permutations format=bng-service streams a zip of BNG Service template files', async () => {
+  const res = await postExpectingDownload({
+    source: 'permutations',
+    format: 'bng-service',
+    purpose: 'vertical-area',
+    seed: '3'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(res.headers['Content-Disposition'], /bng-permutations-\d+\.zip/)
+})
+
+test('POST source=permutations refuses a purpose the chosen template has no scenarios for', async () => {
+  const rendered = await postExpectingForm({
+    source: 'permutations',
+    format: 'legacy',
+    purpose: 'vertical-area'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /Natural England template has no vertical-area scenarios/
+  )
+})
+
+test('POST source=permutations refuses a format the generator does not know', async () => {
+  const rendered = await postExpectingForm({
+    source: 'permutations',
+    format: 'shapefile'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(rendered.data.error, /legacy, bng-service/)
+})
+
+test('POST source=synthetic format=bng-service downloads one BNG Service template GeoPackage', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '5',
+    flaw: ['_unchecked', 'lineage-parent-missing']
+  })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /filename="bng-service-test-data-lineage-parent-missing-[\d-]+\.gpkg"/
+  )
+  assert.ok(countRows(out, 'Area Habitats Post-Intervention') > 0)
+})
+
+test('POST source=synthetic format=bng-service zips several files', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '5',
+    count: '2'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(
+    res.headers['Content-Disposition'],
+    /bng-test-data-bundle-\d+\.zip/
+  )
+})
+
+test('POST source=synthetic refuses a flaw the chosen template cannot write', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'legacy',
+    flaw: ['lineage-parent-missing', 'no-trees']
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /Natural England template cannot be generated with: lineage-parent-missing\./
+  )
+})
+
+test('POST source=synthetic refuses a format the generator does not know', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(rendered.data.error, /legacy, bng-service/)
+})
+
+test('the form labels the flaws and purposes only one template has', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+  const { flawGroups, purposes } = rendered.data
+  const group = (category) => flawGroups.find((g) => g.category === category)
+  const flaw = (category, name) =>
+    group(category).items.find((f) => f.value === name)
+
+  assert.equal(
+    group('lineage').legend,
+    'Lineage flaws (BNG Service template only)'
+  )
+  assert.equal(
+    flaw('lineage', 'lineage-parent-missing').text,
+    'lineage-parent-missing',
+    'the legend says the template once, not each item again'
+  )
+  assert.equal(
+    flaw('site-change', 'untyped-watercourse-outside-at-limit').text,
+    'untyped-watercourse-outside-at-limit (baseline only)'
+  )
+  assert.equal(group('attribute').legend, 'Attribute-override flaws')
+  assert.match(
+    flaw('attribute', 'tree-count-not-whole').text,
+    /\(Natural England template only\)$/
+  )
+  assert.equal(flaw('geometric', 'parcel-too-small').text, 'parcel-too-small')
+  assert.match(
+    flaw('geometric', 'iggi-outside').hint.text,
+    /triggers GPKG_UNEXPECTED_FEATURE_LAYER in the Natural England template, triggers VERTICAL_HABITATS_OUTSIDE_REDLINE in the BNG Service template$/
+  )
+  assert.deepEqual(
+    purposes.find((p) => p.value === 'vertical-area'),
+    {
+      value: 'vertical-area',
+      text: 'vertical-area (BNG Service template only)'
+    }
+  )
+  assert.deepEqual(
+    purposes.find((p) => p.value === 'net-gain'),
+    {
+      value: 'net-gain',
+      text: 'net-gain'
+    }
+  )
+})
+
+test('randomBatchFiles numbers each file and records its random settings', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 3,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre: [530000, 180000]
+  })
+
+  assert.deepEqual(
+    files.map((f) => f.filenameHint),
+    ['random-1.gpkg', 'random-2.gpkg', 'random-3.gpkg', 'manifest.json']
+  )
+  for (const file of files.slice(0, 3)) {
+    assert.deepEqual(file.buffer.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  }
+
+  const manifest = JSON.parse(files[3].buffer.toString())
+  assert.equal(manifest.format, gen.FORMAT_BNG_SERVICE)
+  assert.equal(manifest.files.length, 3)
+  for (const entry of manifest.files) {
+    assert.ok(Number.isInteger(entry.seed))
+    assert.ok(entry.numParcels >= 5 && entry.numParcels <= 150)
+    assert.ok(entry.numTrees >= 0 && entry.numTrees <= 40)
+    assert.deepEqual(entry.irreplaceableLayers, [])
+    assert.equal(typeof entry.templateFeatures, 'boolean')
+    if (entry.templateFeatures) {
+      assert.deepEqual(Object.keys(entry.worseHabitatCounts), gen.WORSE_KINDS)
+    } else {
+      assert.equal(entry.worseHabitatCounts, undefined)
+    }
+  }
+})
+
+test('a random file is rebuilt byte for byte from its manifest settings', async () => {
+  const gen = await import('bng-library')
+  const centre = [530000, 180000]
+  const files = randomBatchFiles(gen, {
+    count: 1,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre
+  })
+  const { file, ...settings } = JSON.parse(files[1].buffer.toString()).files[0]
+
+  const again = gen.generateSyntheticGpkg({
+    ...settings,
+    centre,
+    format: gen.FORMAT_BNG_SERVICE
+  })
+  assert.equal(file, 'random-1.gpkg')
+  assert.equal(Buffer.compare(again.buffer, files[0].buffer), 0)
+})
+
+test('randomBatchFiles writes the Natural England template when asked', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 2,
+    format: gen.FORMAT_LEGACY,
+    centre: [530000, 180000]
+  })
+
+  const manifest = JSON.parse(files[2].buffer.toString())
+  assert.equal(manifest.format, gen.FORMAT_LEGACY)
+  assert.equal(manifest.files[0].worseHabitatCounts, undefined)
+  assert.deepEqual(
+    files[0].buffer.subarray(0, SQLITE_MAGIC.length),
+    SQLITE_MAGIC
+  )
+})
+
+test('POST source=random streams a zip of the number of files asked for', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '12'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  assert.match(res.headers['Content-Disposition'], /bng-random-\d+\.zip/)
+  const entries = res
+    .body()
+    .toString('latin1')
+    .match(/random-\d+\.gpkg/g)
+  assert.deepEqual(
+    [...new Set(entries)].sort(),
+    Array.from(
+      { length: 12 },
+      (_, i) => `random-${String(i + 1).padStart(2, '0')}.gpkg`
+    )
+  )
+})
+
+for (const randomCount of ['0', '201', '2.5', 'ten', '']) {
+  test(`POST source=random refuses ${JSON.stringify(randomCount)} as the number of files`, async () => {
+    const rendered = await postExpectingForm({ source: 'random', randomCount })
+
+    assert.equal(rendered.status, 400)
+    assert.match(rendered.data.error, /whole number from 1 to 200/)
+    assert.equal(rendered.data.form.randomCount, randomCount)
+  })
+}
+
+test('every flaw category the library lists gets a section on the form', async () => {
+  const gen = await import('bng-library')
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+  const categories = new Set(
+    [gen.FORMAT_LEGACY, gen.FORMAT_BNG_SERVICE].flatMap((format) =>
+      gen.listFlaws({ format }).map((f) => f.category)
+    )
+  )
+
+  assert.deepEqual(
+    new Set(rendered.data.flawGroups.map((g) => g.category)),
+    categories
+  )
+  for (const group of rendered.data.flawGroups) {
+    assert.ok(group.legend, `${group.category} has a legend`)
+  }
+})
+
+test('a refused request re-ticks the flaws it asked for', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'legacy',
+    flaw: ['_unchecked', 'lineage-parent-missing', 'no-trees']
+  })
+  const ticked = rendered.data.flawGroups
+    .flatMap((g) => g.items)
+    .filter((item) => item.checked)
+    .map((item) => item.value)
+
+  assert.deepEqual(ticked.sort(), ['lineage-parent-missing', 'no-trees'])
+  assert.equal(rendered.data.form.source, 'synthetic')
+})
+
+test('POST source=synthetic shows a flaw the site cannot carry as a form error', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '1',
+    flaw: 'lineage-parent-wrong'
+  })
+
+  assert.equal(rendered.status, 400)
+  // Which check the one random parcel fails first depends on what it draws.
+  assert.match(
+    rendered.data.error,
+    /lineage-parent-wrong needs at least two|a lineage flaw needs a Retained or Enhanced/
+  )
+})
+
+test('POST source=synthetic refuses a baseline-only flaw without the baseline stage', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'bng-service',
+    flaw: 'untyped-watercourse-outside-at-limit'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /untyped-watercourse-outside-at-limit can only be written to a baseline file/
+  )
+})
+
+test('POST source=synthetic stage=baseline writes a baseline-only flaw', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    stage: 'baseline',
+    numParcels: '5',
+    flaw: 'untyped-watercourse-outside-at-limit'
+  })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /untyped-watercourse-outside-at-limit-baseline-[\d-]+\.gpkg/
+  )
+  assert.equal(countRows(out, 'Area Habitats Post-Intervention'), 0)
+})
+
+test('POST source=random flaws the number of files asked for', async () => {
+  const gen = await import('bng-library')
+  const files = randomBatchFiles(gen, {
+    count: 10,
+    flawedCount: 4,
+    format: gen.FORMAT_BNG_SERVICE,
+    centre: [530000, 180000]
+  })
+  const manifest = JSON.parse(files.at(-1).buffer.toString())
+  const flawed = manifest.files.filter((entry) => entry.flaws)
+
+  assert.equal(flawed.length, 4)
+  for (const entry of flawed) {
+    assert.match(entry.file, new RegExp(`-${entry.flaws[0]}\\.gpkg$`))
+    assert.match(entry.expectedError, /^[A-Z_]+$/)
+  }
+  assert.deepEqual(
+    files.slice(0, -1).map((f) => f.filenameHint),
+    manifest.files.map((e) => e.file)
+  )
+})
+
+test('POST source=random with flawedCount streams a zip with the flawed files named', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '6',
+    flawedCount: '6'
+  })
+
+  assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
+  const names = res
+    .body()
+    .toString('latin1')
+    .match(/random-\d+-[a-z-]+\.gpkg/g)
+  assert.equal(new Set(names).size, 6, 'every file is named for its flaw')
+})
+
+test('POST source=random with a blank flawedCount gives valid files only', async () => {
+  const res = await postExpectingDownload({
+    source: 'random',
+    randomCount: '3',
+    flawedCount: ''
+  })
+
+  const names = new Set(
+    res
+      .body()
+      .toString('latin1')
+      .match(/random-\d+[a-z-]*\.gpkg/g)
+  )
+  assert.deepEqual([...names].sort(), [
+    'random-1.gpkg',
+    'random-2.gpkg',
+    'random-3.gpkg'
+  ])
+})
+
+for (const flawedCount of ['-1', '11', '2.5', 'some']) {
+  test(`POST source=random refuses ${JSON.stringify(flawedCount)} flawed files out of 10`, async () => {
+    const rendered = await postExpectingForm({
+      source: 'random',
+      randomCount: '10',
+      flawedCount
+    })
+
+    assert.equal(rendered.status, 400)
+    assert.match(
+      rendered.data.error,
+      /how many of the 10 GeoPackages should contain flaws, as a whole number from 0 to 10/
+    )
+    assert.equal(rendered.data.form.flawedCount, flawedCount)
+  })
+}
+
+test('randomBatchFiles keeps each file’s warnings in its manifest entry', () => {
+  const gen = {
+    generateRandomBatch: () => ({
+      files: [
+        {
+          buffer: Buffer.from('one'),
+          filenameHint: 'random-1.gpkg',
+          messages: [
+            { level: 'info', message: 'drawn' },
+            { level: 'warn', message: 'a value the template does not offer' }
+          ]
+        },
+        {
+          buffer: Buffer.from('two'),
+          filenameHint: 'random-2.gpkg',
+          messages: [{ level: 'info', message: 'drawn' }]
+        }
+      ],
+      manifest: {
+        files: [{ file: 'random-1.gpkg' }, { file: 'random-2.gpkg' }]
+      }
+    })
+  }
+
+  const files = randomBatchFiles(gen, { count: 2 })
+  const manifest = JSON.parse(files.at(-1).buffer.toString())
+
+  assert.deepEqual(manifest.files[0].warnings, [
+    'a value the template does not offer'
+  ])
+  assert.equal('warnings' in manifest.files[1], false)
+})
+
+// Shown on the form either way, but logged only when it is not a choice the
+// tester made: a FlawSelectionError says what to change.
+for (const [label, body, logged] of [
+  [
+    'a flaw the site cannot carry',
+    {
+      source: 'synthetic',
+      format: 'bng-service',
+      numParcels: '1',
+      flaw: 'lineage-parent-wrong'
+    },
+    true
+  ],
+  [
+    'a flaw selection the library refuses',
+    {
+      source: 'synthetic',
+      format: 'legacy',
+      numTrees: '0',
+      flaw: 'tree-count-not-whole'
+    },
+    false
+  ]
+]) {
+  test(`POST source=synthetic with ${label} shows it on the form, logged: ${logged}`, async (t) => {
+    const errors = t.mock.method(console, 'error', () => {})
+    const rendered = await postExpectingForm(body)
+
+    assert.equal(rendered.status, 400)
+    assert.ok(rendered.data.error)
+    assert.equal(errors.mock.callCount() > 0, logged)
+  })
+}

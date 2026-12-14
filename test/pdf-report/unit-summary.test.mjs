@@ -257,3 +257,22 @@ test('the target is met at the threshold, not only above it', () => {
   assert.equal(meetsTarget(9.99, DEFAULT_TARGET_PERCENTAGE), false)
   assert.equal(meetsTarget(null, DEFAULT_TARGET_PERCENTAGE), false)
 })
+
+test('the BNG Service template’s High and Low significance score as the metric’s', () => {
+  const baseline = site({
+    habitats: [
+      areaParcel({
+        'Baseline Distinctiveness': 'Medium', // 4
+        'Baseline Condition': 'Good', // 3
+        'Baseline Strategic Significance': 'High' // 1.15
+      }),
+      areaParcel({
+        'Baseline Distinctiveness': 'Medium', // 4
+        'Baseline Condition': 'Good', // 3
+        'Baseline Strategic Significance': 'Low' // 1
+      })
+    ]
+  })
+
+  assert.equal(summaryFor(baseline).baselineUnits, 4 * 3 * 1.15 + 4 * 3 * 1)
+})

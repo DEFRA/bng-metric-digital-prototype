@@ -19,6 +19,7 @@ const {
 } = require('../lib/habitat-layers')
 const { isWithinUK, getLPA, getNCA, getLNRS } = require('../lib/arcgis-queries')
 const metricCalcs = require('../lib/metric-calcs')
+const { commentKey, commentOf } = require('../lib/habitat-fields')
 const { getBaselineUnits, distinctivenessCategories } = metricCalcs
 
 const upload = multer({ storage: multer.memoryStorage() })
@@ -1540,7 +1541,7 @@ function registerOnSiteBaselineRoutes(router) {
       feature.properties?.['Required action to meeting trading rules'] ||
       feature.properties?.['Required action to meet trading rules'] ||
       '-'
-    const supportingEvidence = feature.properties?.Comments || ''
+    const supportingEvidence = commentOf(feature.properties)
     const totalHabitatUnits =
       fullHabitatType && condition
         ? getBaselineUnits(fullHabitatType, parseFloat(areaHa) || 0, condition)
@@ -1682,7 +1683,7 @@ function registerOnSiteBaselineRoutes(router) {
     feature.properties['Baseline Broad Habitat Type'] = broadHabitat || null
     feature.properties['Baseline Habitat Type'] = habitatType || null
     feature.properties['Baseline Condition'] = conditionInput || null
-    feature.properties['Comments'] = supportingEvidenceInput || ''
+    feature.properties[commentKey(feature.properties)] = supportingEvidenceInput || ''
 
     const fullHabitat =
       broadHabitat && habitatType ? broadHabitat + ' - ' + habitatType : null
