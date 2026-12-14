@@ -228,7 +228,10 @@ test('POST source=workbook refuses a format the generator does not know', async 
   assert.match(rendered.data.error, /legacy, bng-service/)
   assert.deepEqual(rendered.data.form, req.body, 'the form values are kept')
   assert.ok(rendered.data.purposes.length > 0, 'the purposes are listed')
-  assert.ok(rendered.data.flawGroups.geometric.length > 0, 'flaws are listed')
+  assert.ok(
+    rendered.data.flawGroups.some((g) => g.category === 'geometric'),
+    'flaws are listed'
+  )
 })
 
 test('POST source=workbook format=bng-service downloads one GeoPackage with both stages', async () => {
@@ -427,12 +430,24 @@ test('the form labels the flaws and purposes only one template has', async () =>
     format: 'shapefile'
   })
   const { flawGroups, purposes } = rendered.data
-  const flaw = (group, name) => flawGroups[group].find((f) => f.value === name)
+  const group = (category) => flawGroups.find((g) => g.category === category)
+  const flaw = (category, name) =>
+    group(category).items.find((f) => f.value === name)
 
-  assert.match(
-    flaw('lineage', 'lineage-parent-missing').text,
-    /\(BNG Service template only\)$/
+  assert.equal(
+    group('lineage').legend,
+    'Lineage flaws (BNG Service template only)'
   )
+  assert.equal(
+    flaw('lineage', 'lineage-parent-missing').text,
+    'lineage-parent-missing',
+    'the legend says the template once, not each item again'
+  )
+  assert.equal(
+    flaw('site-change', 'untyped-watercourse-outside-at-limit').text,
+    'untyped-watercourse-outside-at-limit (baseline only)'
+  )
+  assert.equal(group('attribute').legend, 'Attribute-override flaws')
   assert.match(
     flaw('attribute', 'tree-count-not-whole').text,
     /\(Natural England template only\)$/
@@ -557,3 +572,83 @@ for (const randomCount of ['0', '201', '2.5', 'ten', '']) {
     assert.equal(rendered.data.form.randomCount, randomCount)
   })
 }
+
+test('every flaw category the library lists gets a section on the form', async () => {
+  const gen = await import('bng-library')
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'shapefile'
+  })
+  const categories = new Set(
+    [gen.FORMAT_LEGACY, gen.FORMAT_BNG_SERVICE].flatMap((format) =>
+      gen.listFlaws({ format }).map((f) => f.category)
+    )
+  )
+
+  assert.deepEqual(
+    new Set(rendered.data.flawGroups.map((g) => g.category)),
+    categories
+  )
+  for (const group of rendered.data.flawGroups) {
+    assert.ok(group.legend, `${group.category} has a legend`)
+  }
+})
+
+test('a refused request re-ticks the flaws it asked for', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'legacy',
+    flaw: ['_unchecked', 'lineage-parent-missing', 'no-trees']
+  })
+  const ticked = rendered.data.flawGroups
+    .flatMap((g) => g.items)
+    .filter((item) => item.checked)
+    .map((item) => item.value)
+
+  assert.deepEqual(ticked.sort(), ['lineage-parent-missing', 'no-trees'])
+  assert.equal(rendered.data.form.source, 'synthetic')
+})
+
+test('POST source=synthetic shows a flaw the site cannot carry as a form error', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'bng-service',
+    numParcels: '1',
+    flaw: 'lineage-parent-wrong'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(rendered.data.error, /lineage-parent-wrong needs at least two/)
+})
+
+test('POST source=synthetic refuses a baseline-only flaw without the baseline stage', async () => {
+  const rendered = await postExpectingForm({
+    source: 'synthetic',
+    format: 'bng-service',
+    flaw: 'untyped-watercourse-outside-at-limit'
+  })
+
+  assert.equal(rendered.status, 400)
+  assert.match(
+    rendered.data.error,
+    /untyped-watercourse-outside-at-limit can only be written to a baseline file/
+  )
+})
+
+test('POST source=synthetic stage=baseline writes a baseline-only flaw', async () => {
+  const res = await postExpectingDownload({
+    source: 'synthetic',
+    format: 'bng-service',
+    stage: 'baseline',
+    numParcels: '5',
+    flaw: 'untyped-watercourse-outside-at-limit'
+  })
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /untyped-watercourse-outside-at-limit-baseline-[\d-]+\.gpkg/
+  )
+  assert.equal(countRows(out, 'Area Habitats Post-Intervention'), 0)
+})

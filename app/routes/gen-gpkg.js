@@ -99,35 +99,120 @@ function flawHint(legacy, service) {
   return `${flaw.description} — ${triggers(flaw.errorCode)}`
 }
 
+// The format a flaw or purpose is limited to, or null when both have it.
+function onlyIn(inLegacy, inService) {
+  if (inLegacy && inService) return null
+  return inLegacy ? FORMAT_NAMES.legacy : FORMAT_NAMES['bng-service']
+}
+
 function onlyInSuffix(inLegacy, inService) {
-  if (inLegacy && inService) return ''
-  return ` (${inLegacy ? FORMAT_NAMES.legacy : FORMAT_NAMES['bng-service']} only)`
+  const format = onlyIn(inLegacy, inService)
+  return format ? ` (${format} only)` : ''
+}
+
+// Each flaw category's legend and hint on the form, in the order shown. A
+// category the library adds later still gets a section, after these, named
+// from its own label.
+const FLAW_CATEGORIES = [
+  {
+    category: 'geometric',
+    legend: 'Geometric flaws',
+    hint: 'Each picks one invalid shape. Combinable, except where a flaw is marked standalone.'
+  },
+  {
+    category: 'empty',
+    legend: 'Empty-layer flaws',
+    hint: 'Structurally valid file with one feature layer present but empty. Not combinable with geometric flaws.'
+  },
+  {
+    category: 'attribute',
+    legend: 'Attribute-override flaws',
+    hint: 'File is geometrically valid; specific column values are pinned so a single attribute validator fires. Not combinable with geometric flaws.'
+  },
+  {
+    category: 'lineage',
+    legend: 'Lineage flaws',
+    hint: "A post-intervention habitat's link to the baseline habitat it continues is missing or wrong."
+  },
+  {
+    category: 'degrade',
+    legend: 'Habitats that get worse',
+    hint: 'A habitat or watercourse whose condition gets worse is recorded in a way the service refuses, or saves as Incomplete.'
+  },
+  {
+    category: 'site-change',
+    legend: 'Watercourses outside the red line',
+    hint: "A re-meandered watercourse's new route, or a baseline watercourse with no type, runs outside the Red Line Boundary."
+  },
+  {
+    category: 'version',
+    legend: 'Template-version flaws',
+    hint: 'The record naming the template version is missing, duplicated or names a version the service does not support.'
+  }
+]
+
+function flawText(name, flaw, inLegacy, inService, groupOnlyIn) {
+  const notes = []
+  if (flaw.standalone) notes.push('standalone')
+  const only = onlyIn(inLegacy, inService)
+  if (only && only !== groupOnlyIn) notes.push(`${only} only`)
+  if (flaw.baselineOnly) notes.push('baseline only')
+  return notes.length > 0 ? `${name} (${notes.join(', ')})` : name
 }
 
 // One checkbox list for both formats, grouped by category, so the form need
 // not change with the format chosen: a flaw only one format can write says so,
-// and the POST refuses it in the other.
-function groupFlaws(gen) {
+// and the POST refuses it in the other. A group whose flaws are all limited to
+// one format says so in its legend instead. `selected` re-ticks the flaws a
+// refused request asked for.
+function groupFlaws(gen, selected = []) {
   const legacy = new Map(
     gen.listFlaws({ format: gen.FORMAT_LEGACY }).map((f) => [f.name, f])
   )
   const service = new Map(
     gen.listFlaws({ format: gen.FORMAT_BNG_SERVICE }).map((f) => [f.name, f])
   )
-  const groups = {}
+  const byCategory = new Map()
   for (const name of new Set([...legacy.keys(), ...service.keys()])) {
     const flaw = legacy.get(name) ?? service.get(name)
-    groups[flaw.category] ??= []
-    groups[flaw.category].push({
-      value: name,
-      text:
-        name +
-        (flaw.standalone ? ' (standalone)' : '') +
-        onlyInSuffix(legacy.has(name), service.has(name)),
-      hint: { text: flawHint(legacy.get(name), service.get(name)) }
-    })
+    if (!byCategory.has(flaw.category)) byCategory.set(flaw.category, [])
+    byCategory.get(flaw.category).push({ name, flaw })
   }
-  return groups
+
+  const known = FLAW_CATEGORIES.map((c) => c.category)
+  const sections = [
+    ...FLAW_CATEGORIES.filter((c) => byCategory.has(c.category)),
+    ...[...byCategory.keys()]
+      .filter((category) => !known.includes(category))
+      .map((category) => ({
+        category,
+        legend: `${byCategory.get(category)[0].flaw.categoryLabel} flaws`
+      }))
+  ]
+  return sections.map(({ category, legend, hint }) => {
+    const flaws = byCategory.get(category)
+    const limits = new Set(
+      flaws.map(({ name }) => onlyIn(legacy.has(name), service.has(name)))
+    )
+    const groupOnlyIn = limits.size === 1 ? [...limits][0] : null
+    return {
+      category,
+      legend: groupOnlyIn ? `${legend} (${groupOnlyIn} only)` : legend,
+      hint,
+      items: flaws.map(({ name, flaw }) => ({
+        value: name,
+        text: flawText(
+          name,
+          flaw,
+          legacy.has(name),
+          service.has(name),
+          groupOnlyIn
+        ),
+        hint: { text: flawHint(legacy.get(name), service.get(name)) },
+        checked: selected.includes(name)
+      }))
+    }
+  })
 }
 
 function purposesIn(gen, format) {
@@ -145,14 +230,17 @@ function purposeOptions(gen) {
   }))
 }
 
-function formOptions(gen) {
-  return { flawGroups: groupFlaws(gen), purposes: purposeOptions(gen) }
+function formOptions(gen, form = {}) {
+  return {
+    flawGroups: groupFlaws(gen, normaliseFlawsField(form.flaw)),
+    purposes: purposeOptions(gen)
+  }
 }
 
 // Re-render the form with an error, keeping the options and the user's input.
 function renderFormError(res, gen, req, error) {
   return res.status(400).render('gen-gpkg/index', {
-    ...formOptions(gen),
+    ...formOptions(gen, req.body),
     error,
     form: req.body
   })
@@ -218,8 +306,8 @@ async function handleSynthetic(req, res, gen) {
     return renderFormError(res, gen, req, formatError(gen))
   }
 
-  const available = new Set(gen.listFlaws({ format }).map((f) => f.name))
-  const unavailable = flaws.filter((name) => !available.has(name))
+  const formatFlaws = new Map(gen.listFlaws({ format }).map((f) => [f.name, f]))
+  const unavailable = flaws.filter((name) => !formatFlaws.has(name))
   if (unavailable.length > 0) {
     return renderFormError(
       res,
@@ -229,43 +317,69 @@ async function handleSynthetic(req, res, gen) {
     )
   }
 
-  // Single file: stream the gpkg directly.
-  if (count === 1) {
-    const out = gen.generateSyntheticGpkg({
-      numParcels,
-      numTrees,
-      centre,
-      bad,
-      flaws,
-      format
-    })
-    return sendBuffer(res, out)
+  // The stage applies to the BNG Service template only, which holds both
+  // stages in one file; a legacy synthetic file is always the one file.
+  const stage =
+    format === gen.FORMAT_BNG_SERVICE && req.body.stage === 'baseline'
+      ? 'baseline'
+      : undefined
+  const baselineOnly = flaws.filter(
+    (name) => formatFlaws.get(name).baselineOnly
+  )
+  if (baselineOnly.length > 0 && !stage) {
+    return renderFormError(
+      res,
+      gen,
+      req,
+      `${baselineOnly.join(', ')} can only be written to a baseline file. Choose "Baseline only" under "Which stages", or clear those flaws.`
+    )
   }
 
-  // Multiple files: zip them up. Each call randomises geometry so the user
-  // gets `count` distinct fixtures, mirroring `--count` on the CLI. We
-  // suffix each filename with the run index because the second-resolution
-  // timestamp would otherwise collide for files generated in the same
-  // batch.
-  const pad = String(count).length
-  const files = []
-  for (let i = 0; i < count; i += 1) {
-    const out = gen.generateSyntheticGpkg({
+  // A flaw that cannot find what it changes, such as a lineage flaw on a
+  // site too small to have the parcels it needs, is refused with a message
+  // the tester can act on, rather than the kit's error page.
+  let files
+  try {
+    files = generateSyntheticFiles(gen, count, {
       numParcels,
       numTrees,
       centre,
       bad,
       flaws,
-      format
+      format,
+      stage
     })
+  } catch (err) {
+    // The library throws these as plain errors, so any error from it is shown.
+    if (err instanceof Error) {
+      return renderFormError(res, gen, req, err.message)
+    }
+    throw err
+  }
+
+  // Single file: stream the gpkg directly.
+  if (count === 1) {
+    return sendBuffer(res, files[0])
+  }
+  return sendZip(res, files, `bng-test-data-bundle-${Date.now()}.zip`)
+}
+
+// `count` synthetic files from the same settings. Each call randomises the
+// geometry, so the files differ, mirroring `--count` on the CLI. Each name
+// takes the run index, as the second-resolution timestamp in it would
+// otherwise collide within a batch.
+function generateSyntheticFiles(gen, count, options) {
+  if (count === 1) return [gen.generateSyntheticGpkg(options)]
+  const pad = String(count).length
+  return Array.from({ length: count }, (_, i) => {
+    const out = gen.generateSyntheticGpkg(options)
     const indexSuffix = `-${String(i + 1).padStart(pad, '0')}`
     out.filenameHint = out.filenameHint.replace(
       /\.gpkg$/,
       `${indexSuffix}.gpkg`
     )
-    files.push(out)
-  }
-  return sendZip(res, files, `bng-test-data-bundle-${Date.now()}.zip`)
+    return out
+  })
 }
 
 async function handleWorkbook(req, res, gen) {
