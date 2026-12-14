@@ -45,7 +45,7 @@
     "ol-mapbox-style": "^13.10.0",
     "pdfkit": "0.21.0",
     "shpjs": "^6.1.0",
-    "undici": "8.14.0"
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "husky": "9.1.7",
