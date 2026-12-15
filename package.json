@@ -42,7 +42,7 @@
     "lru-cache": "11.5.4",
     "multer": "^2.5.0",
     "ol": "^10.11.0",
-    "ol-mapbox-style": "^13.10.0",
+    "ol-mapbox-style": "^13.11.0",
     "pdfkit": "0.21.0",
     "shpjs": "^6.1.0",
     "undici": "8.14.1"
