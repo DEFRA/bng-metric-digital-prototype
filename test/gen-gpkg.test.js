@@ -289,17 +289,26 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
 })
 
 // The Statutory Metric 1.1.1 workbook Defra publishes on GOV.UK
-// (macro-disabled), filled in for a whole site and saved with its values
-// calculated, as a user's own workbook would be. bng-library's
+// (macro-disabled), filled in for a whole site and saved by Excel with its
+// values calculated, as a user's own workbook would be. bng-library's
 // workbookFromGeoPackage wrote the site into the published file, from the
-// harness's example-files/service-template/valid/default-site.gpkg, and
-// LibreOffice recalculated it (saveRecalculatedWorkbooks). Only the input
-// cells were changed: the sheets, header rows and formulas are Defra's.
+// harness's example-files/service-template/valid/default-site.gpkg, and Excel
+// recalculated and saved it. Only the input cells were changed: the sheets,
+// header rows and formulas are Defra's.
+//
+// It must be saved by Excel, not LibreOffice. Excel keeps the ranges Defra's
+// sheets declare, which reach about 16,000 columns on B-1, B-3, C-1 and C-3;
+// LibreOffice trims them. Reading those ranges cell by cell took over 20
+// seconds and timed the upload out at the gateway.
 const METRIC_1_1_1_FIXTURE = path.join(
   __dirname,
   'fixtures',
   'statutory-metric-1.1.1.xlsx'
 )
+
+// Well over the 2 or 3 seconds the reader takes, and well under the 20 or
+// more it took before it trimmed the ranges.
+const MAX_READ_MS = 15000
 
 function readMetric111() {
   return fs.readFileSync(METRIC_1_1_1_FIXTURE)
@@ -318,13 +327,32 @@ test('the 1.1.1 fixture is the published Statutory Metric 1.1.1', () => {
   assert.equal(versions.at(-1), 'Version 1.1.1')
 })
 
+test('the 1.1.1 fixture keeps the wide ranges Excel saves', () => {
+  const workbook = XLSX.read(readMetric111(), {
+    type: 'buffer',
+    sheets: ['B-1 On-Site Hedge Baseline']
+  })
+
+  assert.equal(
+    workbook.Sheets['B-1 On-Site Hedge Baseline']['!ref'],
+    'B1:XEZ366'
+  )
+})
+
 test('the workbook reader reads every row of a Statutory Metric 1.1.1 workbook', async () => {
   const gen = await import('bng-library')
+  const buffer = readMetric111()
+  const started = performance.now()
   const workbook = gen.readMetricWorkbookFromBuffer(
-    readMetric111(),
+    buffer,
     'statutory-metric-1.1.1.xlsx'
   )
+  const elapsed = performance.now() - started
 
+  assert.ok(
+    elapsed < MAX_READ_MS,
+    `reading took ${Math.round(elapsed)} ms, more than ${MAX_READ_MS} ms`
+  )
   assert.deepEqual(workbook.summary, { warnings: [], skipped: [] })
   const counts = {
     habitats: workbook.habitats.baseline.length,
