@@ -288,73 +288,59 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
 
-// The Statutory Metric 1.1.1 workbook Defra publishes on GOV.UK
-// (macro-disabled), filled in for a whole site and saved by Excel with its
-// values calculated, as a user's own workbook would be. bng-library's
+// The Statutory Metric workbooks Defra published on GOV.UK (macro-disabled),
+// each filled in for the same whole site and saved by Excel with its values
+// calculated, as a user's own workbook would be. bng-library's
 // workbookFromGeoPackage wrote the site into the published file, from the
 // harness's example-files/service-template/valid/default-site.gpkg, and Excel
 // recalculated and saved it. Only the input cells were changed: the sheets,
-// header rows and formulas are Defra's.
+// header rows and formulas are Defra's. These are the two releases the upload
+// hint names.
 //
-// It must be saved by Excel, not LibreOffice. Excel keeps the ranges Defra's
-// sheets declare, which reach about 16,000 columns on B-1, B-3, C-1 and C-3;
-// LibreOffice trims them. Reading those ranges cell by cell took over 20
-// seconds and timed the upload out at the gateway.
-const METRIC_1_1_1_FIXTURE = path.join(
-  __dirname,
-  'fixtures',
-  'statutory-metric-1.1.1.xlsx'
-)
+// They must be saved by Excel, not LibreOffice. Excel keeps the ranges Defra's
+// sheets declare, which reach about 16,000 columns (A-1 in 1.0.4; B-1, B-3,
+// C-1 and C-3 in 1.1.1); LibreOffice trims them. Reading those ranges cell by
+// cell took over 20 seconds for 1.1.1 and timed the upload out at the gateway.
+const METRIC_RELEASES = [
+  {
+    version: '1.0.4',
+    wideSheet: 'A-1 On-Site Habitat Baseline',
+    wideRange: 'A1:XFA265'
+  },
+  {
+    version: '1.1.1',
+    wideSheet: 'B-1 On-Site Hedge Baseline',
+    wideRange: 'B1:XEZ366'
+  }
+]
 
-// Well over the 2 or 3 seconds the reader takes, and well under the 20 or
-// more it took before it trimmed the ranges.
+// Well over the 2 or 3 seconds a read takes, and well under the 20 or more a
+// 1.1.1 read took before the reader trimmed the ranges.
 const MAX_READ_MS = 15000
 
-function readMetric111() {
-  return fs.readFileSync(METRIC_1_1_1_FIXTURE)
+function readMetricFixture(version) {
+  return fs.readFileSync(
+    path.join(__dirname, 'fixtures', `statutory-metric-${version}.xlsx`)
+  )
 }
 
-test('the 1.1.1 fixture is the published Statutory Metric 1.1.1', () => {
-  const workbook = XLSX.read(readMetric111(), {
-    type: 'buffer',
-    sheets: ['Version History']
-  })
-  const versions = XLSX.utils
-    .sheet_to_json(workbook.Sheets['Version History'], { header: 1 })
-    .map((row) => row[0])
-    .filter((cell) => /^Version \d/.test(cell))
+// What the site in the fixtures holds, row by row.
+const FIXTURE_ROW_COUNTS = {
+  habitats: 55,
+  habitatsCreated: 31,
+  habitatsEnhanced: 19,
+  hedgerows: 13,
+  hedgerowsCreated: 7,
+  hedgerowsEnhanced: 3,
+  watercourses: 6,
+  watercoursesCreated: 3,
+  watercoursesEnhanced: 1,
+  trees: 24,
+  treesCreated: 1
+}
 
-  assert.equal(versions.at(-1), 'Version 1.1.1')
-})
-
-test('the 1.1.1 fixture keeps the wide ranges Excel saves', () => {
-  const workbook = XLSX.read(readMetric111(), {
-    type: 'buffer',
-    sheets: ['B-1 On-Site Hedge Baseline']
-  })
-
-  assert.equal(
-    workbook.Sheets['B-1 On-Site Hedge Baseline']['!ref'],
-    'B1:XEZ366'
-  )
-})
-
-test('the workbook reader reads every row of a Statutory Metric 1.1.1 workbook', async () => {
-  const gen = await import('bng-library')
-  const buffer = readMetric111()
-  const started = performance.now()
-  const workbook = gen.readMetricWorkbookFromBuffer(
-    buffer,
-    'statutory-metric-1.1.1.xlsx'
-  )
-  const elapsed = performance.now() - started
-
-  assert.ok(
-    elapsed < MAX_READ_MS,
-    `reading took ${Math.round(elapsed)} ms, more than ${MAX_READ_MS} ms`
-  )
-  assert.deepEqual(workbook.summary, { warnings: [], skipped: [] })
-  const counts = {
+function rowCounts(workbook) {
+  return {
     habitats: workbook.habitats.baseline.length,
     habitatsCreated: workbook.habitats.created.length,
     habitatsEnhanced: workbook.habitats.enhancements.length,
@@ -367,52 +353,92 @@ test('the workbook reader reads every row of a Statutory Metric 1.1.1 workbook',
     trees: workbook.trees.baseline.length,
     treesCreated: workbook.trees.created.length
   }
-  assert.deepEqual(counts, {
-    habitats: 55,
-    habitatsCreated: 31,
-    habitatsEnhanced: 19,
-    hedgerows: 13,
-    hedgerowsCreated: 7,
-    hedgerowsEnhanced: 3,
-    watercourses: 6,
-    watercoursesCreated: 3,
-    watercoursesEnhanced: 1,
-    trees: 24,
-    treesCreated: 1
+}
+
+function assertWithinTimeLimit(started, what) {
+  const elapsed = performance.now() - started
+  assert.ok(
+    elapsed < MAX_READ_MS,
+    `${what} took ${Math.round(elapsed)} ms, more than ${MAX_READ_MS} ms`
+  )
+}
+
+for (const { version, wideSheet, wideRange } of METRIC_RELEASES) {
+  const fileName = `statutory-metric-${version}.xlsx`
+
+  test(`the ${version} fixture is the published Statutory Metric ${version}`, () => {
+    const workbook = XLSX.read(readMetricFixture(version), {
+      type: 'buffer',
+      sheets: ['Version History']
+    })
+    const versions = XLSX.utils
+      .sheet_to_json(workbook.Sheets['Version History'], { header: 1 })
+      .map((row) => row[0])
+      .filter((cell) => /^Version \d/.test(cell))
+
+    assert.equal(versions.at(-1), `Version ${version}`)
   })
-  // Distinctiveness is a formula in the metric, so it reads only from a
-  // workbook saved with its values calculated.
-  for (const habitat of workbook.habitats.baseline) {
-    assert.ok(habitat.distinctiveness, `habitat ${habitat.ref} distinctiveness`)
-  }
-})
 
-test('POST source=workbook converts a Statutory Metric 1.1.1 workbook to one BNG Service GeoPackage', async () => {
-  const res = await postWorkbook(
-    { format: 'bng-service', mode: 'both' },
-    { buffer: readMetric111(), originalname: 'statutory-metric-1.1.1.xlsx' }
-  )
+  test(`the ${version} fixture keeps the wide range Excel saves`, () => {
+    const workbook = XLSX.read(readMetricFixture(version), {
+      type: 'buffer',
+      sheets: [wideSheet]
+    })
 
-  const out = res.body()
-  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
-  assert.match(
-    res.headers['Content-Disposition'],
-    /filename="statutory-metric-1\.1\.1-bng-service-[\d-]+\.gpkg"/
-  )
-  assert.equal(countRows(out, 'Red Line Boundary'), 1)
-  assert.equal(countRows(out, 'Area Habitats Baseline'), 55)
-  assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
-  assert.equal(countRows(out, 'Watercourses Baseline'), 6)
-  assert.equal(countRows(out, 'Individual Trees Baseline'), 24)
-  for (const layer of [
-    'Area Habitats Post-Intervention',
-    'Hedgerows Post-Intervention',
-    'Watercourses Post-Intervention',
-    'Individual Trees Post-Intervention'
-  ]) {
-    assert.ok(countRows(out, layer) > 0, `${layer} has features`)
-  }
-})
+    assert.equal(workbook.Sheets[wideSheet]['!ref'], wideRange)
+  })
+
+  test(`the workbook reader reads every row of a Statutory Metric ${version} workbook`, async () => {
+    const gen = await import('bng-library')
+    const buffer = readMetricFixture(version)
+    const started = performance.now()
+    const workbook = gen.readMetricWorkbookFromBuffer(buffer, fileName)
+
+    assertWithinTimeLimit(started, 'reading')
+    assert.deepEqual(workbook.summary, { warnings: [], skipped: [] })
+    assert.deepEqual(rowCounts(workbook), FIXTURE_ROW_COUNTS)
+    // Distinctiveness is a formula in the metric, so it reads only from a
+    // workbook saved with its values calculated.
+    for (const habitat of workbook.habitats.baseline) {
+      assert.ok(
+        habitat.distinctiveness,
+        `habitat ${habitat.ref} distinctiveness`
+      )
+    }
+  })
+
+  test(`POST source=workbook converts a Statutory Metric ${version} workbook to one BNG Service GeoPackage`, async () => {
+    const buffer = readMetricFixture(version)
+    const started = performance.now()
+    const res = await postWorkbook(
+      { format: 'bng-service', mode: 'both' },
+      { buffer, originalname: fileName }
+    )
+
+    assertWithinTimeLimit(started, 'the upload')
+    const out = res.body()
+    assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+    assert.ok(
+      res.headers['Content-Disposition'].startsWith(
+        `attachment; filename="statutory-metric-${version}-bng-service-`
+      ),
+      res.headers['Content-Disposition']
+    )
+    assert.equal(countRows(out, 'Red Line Boundary'), 1)
+    assert.equal(countRows(out, 'Area Habitats Baseline'), 55)
+    assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
+    assert.equal(countRows(out, 'Watercourses Baseline'), 6)
+    assert.equal(countRows(out, 'Individual Trees Baseline'), 24)
+    for (const layer of [
+      'Area Habitats Post-Intervention',
+      'Hedgerows Post-Intervention',
+      'Watercourses Post-Intervention',
+      'Individual Trees Post-Intervention'
+    ]) {
+      assert.ok(countRows(out, layer) > 0, `${layer} has features`)
+    }
+  })
+}
 
 // Post a form through the route, expecting it to re-render the form.
 async function postExpectingForm(body) {
