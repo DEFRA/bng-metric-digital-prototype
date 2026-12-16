@@ -1,7 +1,10 @@
 const test = require('node:test')
 const assert = require('node:assert/strict')
+const fs = require('node:fs')
+const path = require('node:path')
 const { Writable } = require('node:stream')
 const Database = require('better-sqlite3')
+const XLSX = require('xlsx')
 const {
   sendZip,
   permutationsZipFiles,
@@ -51,14 +54,18 @@ function makeFakeRes() {
 // Every GeoPackage is a SQLite database, and starts with its header string.
 const SQLITE_MAGIC = Buffer.from('SQLite format 3\0')
 
-// Post a workbook through the route and collect the response.
-async function postWorkbook(body) {
+// Post a workbook through the route and collect the response. Without a file,
+// it posts the small synthetic workbook.
+async function postWorkbook(
+  body,
+  file = { buffer: makeWorkbookBuffer(), originalname: 'metric.xlsx' }
+) {
   const handler = getPostHandler()
   const res = makeFakeRes()
   const finished = new Promise((resolve) => res.on('finish', resolve))
   const req = {
     body: { source: 'workbook', ...body },
-    file: { buffer: makeWorkbookBuffer(), originalname: 'metric.xlsx' }
+    file
   }
 
   await handler(req, res, (err) => {
@@ -279,6 +286,104 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
   assert.deepEqual(res.body().subarray(0, 4), ZIP_MAGIC, 'a zip is streamed')
   assert.equal(res.headers['Content-Type'], 'application/zip')
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
+})
+
+// The Statutory Metric 1.1.1 workbook Defra publishes on GOV.UK
+// (macro-disabled), filled in for a whole site and saved with its values
+// calculated, as a user's own workbook would be. bng-library's
+// workbookFromGeoPackage wrote the site into the published file, from the
+// harness's example-files/service-template/valid/default-site.gpkg, and
+// LibreOffice recalculated it (saveRecalculatedWorkbooks). Only the input
+// cells were changed: the sheets, header rows and formulas are Defra's.
+const METRIC_1_1_1_FIXTURE = path.join(
+  __dirname,
+  'fixtures',
+  'statutory-metric-1.1.1.xlsx'
+)
+
+function readMetric111() {
+  return fs.readFileSync(METRIC_1_1_1_FIXTURE)
+}
+
+test('the 1.1.1 fixture is the published Statutory Metric 1.1.1', () => {
+  const workbook = XLSX.read(readMetric111(), {
+    type: 'buffer',
+    sheets: ['Version History']
+  })
+  const versions = XLSX.utils
+    .sheet_to_json(workbook.Sheets['Version History'], { header: 1 })
+    .map((row) => row[0])
+    .filter((cell) => /^Version \d/.test(cell))
+
+  assert.equal(versions.at(-1), 'Version 1.1.1')
+})
+
+test('the workbook reader reads every row of a Statutory Metric 1.1.1 workbook', async () => {
+  const gen = await import('bng-library')
+  const workbook = gen.readMetricWorkbookFromBuffer(
+    readMetric111(),
+    'statutory-metric-1.1.1.xlsx'
+  )
+
+  assert.deepEqual(workbook.summary, { warnings: [], skipped: [] })
+  const counts = {
+    habitats: workbook.habitats.baseline.length,
+    habitatsCreated: workbook.habitats.created.length,
+    habitatsEnhanced: workbook.habitats.enhancements.length,
+    hedgerows: workbook.hedgerows.baseline.length,
+    hedgerowsCreated: workbook.hedgerows.created.length,
+    hedgerowsEnhanced: workbook.hedgerows.enhancements.length,
+    watercourses: workbook.watercourses.baseline.length,
+    watercoursesCreated: workbook.watercourses.created.length,
+    watercoursesEnhanced: workbook.watercourses.enhancements.length,
+    trees: workbook.trees.baseline.length,
+    treesCreated: workbook.trees.created.length
+  }
+  assert.deepEqual(counts, {
+    habitats: 55,
+    habitatsCreated: 31,
+    habitatsEnhanced: 19,
+    hedgerows: 13,
+    hedgerowsCreated: 7,
+    hedgerowsEnhanced: 3,
+    watercourses: 6,
+    watercoursesCreated: 3,
+    watercoursesEnhanced: 1,
+    trees: 24,
+    treesCreated: 1
+  })
+  // Distinctiveness is a formula in the metric, so it reads only from a
+  // workbook saved with its values calculated.
+  for (const habitat of workbook.habitats.baseline) {
+    assert.ok(habitat.distinctiveness, `habitat ${habitat.ref} distinctiveness`)
+  }
+})
+
+test('POST source=workbook converts a Statutory Metric 1.1.1 workbook to one BNG Service GeoPackage', async () => {
+  const res = await postWorkbook(
+    { format: 'bng-service', mode: 'both' },
+    { buffer: readMetric111(), originalname: 'statutory-metric-1.1.1.xlsx' }
+  )
+
+  const out = res.body()
+  assert.deepEqual(out.subarray(0, SQLITE_MAGIC.length), SQLITE_MAGIC)
+  assert.match(
+    res.headers['Content-Disposition'],
+    /filename="statutory-metric-1\.1\.1-bng-service-[\d-]+\.gpkg"/
+  )
+  assert.equal(countRows(out, 'Red Line Boundary'), 1)
+  assert.equal(countRows(out, 'Area Habitats Baseline'), 55)
+  assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
+  assert.equal(countRows(out, 'Watercourses Baseline'), 6)
+  assert.equal(countRows(out, 'Individual Trees Baseline'), 24)
+  for (const layer of [
+    'Area Habitats Post-Intervention',
+    'Hedgerows Post-Intervention',
+    'Watercourses Post-Intervention',
+    'Individual Trees Post-Intervention'
+  ]) {
+    assert.ok(countRows(out, layer) > 0, `${layer} has features`)
+  }
 })
 
 // Post a form through the route, expecting it to re-render the form.
