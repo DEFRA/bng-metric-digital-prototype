@@ -146,10 +146,10 @@
 
       {{ govukCheckboxes({
         name: "strict",
-        fieldset: { legend: { text: "Strict habitat parsing", classes: "govuk-fieldset__legend--s" } },
-        hint: { text: "Reject any row whose habitat type can't be mapped. Off by default — the generator skips unmapped rows and warns." },
+        fieldset: { legend: { text: "Check habitats against the metric", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "Off by default: every row is converted as written. On: a habitat row whose type, or whose condition for that type, is not in the metric is left out of the GeoPackage, and the page does not say which rows were left out. Hedgerows, watercourses and trees are not checked." },
         items: [
-          { value: "on", text: "Reject unmappable rows instead of skipping them", checked: form.strict == "on" }
+          { value: "on", text: "Leave out habitat rows the metric does not recognise", checked: form.strict == "on" }
         ]
       }) }}
     {% endset %}
