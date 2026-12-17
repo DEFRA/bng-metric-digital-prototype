@@ -39,7 +39,7 @@
     "dotenv": "^18.0.10",
     "govuk-frontend": "6.6.0",
     "govuk-prototype-kit": "14.0.5",
-    "lru-cache": "11.5.4",
+    "lru-cache": "11.6.0",
     "multer": "^2.5.0",
     "ol": "^10.11.0",
     "ol-mapbox-style": "^13.11.0",
