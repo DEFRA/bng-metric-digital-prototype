@@ -87,6 +87,20 @@ for (const h of metric.area.baseline) {
   Object.assign(h, missing, { units: null })
 }
 
+// A blanked condition can't have been flagged, so drop the baseline flags
+// raised on it (AH-016: "‘Fairly Poor’ condition category used"). Flags on
+// post-intervention habitats that share the ref are a different record and
+// stay.
+metric.flags = metric.flags.filter(
+  (f) =>
+    !(
+      f.phase === 'Baseline' &&
+      f.unitType === 'Area habitat' &&
+      'condition' in (INCOMPLETE_BASELINE_FIELDS[f.ref] || {}) &&
+      /condition/i.test(f.detail)
+    )
+)
+
 // Round 6 moved the incomplete records to the enhanced area habitats: two
 // enhanced rows lose their target condition and so their units. Those units
 // then come off the workbook's post-intervention results and trading
