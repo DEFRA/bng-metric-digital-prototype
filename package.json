@@ -32,24 +32,24 @@
     "@cucumber/cucumber": "13.3.0",
     "@defra/interactive-map": "0.0.41-alpha",
     "@govuk-prototype-kit/common-templates": "3.0.1",
-    "@ministryofjustice/frontend": "12.0.1",
+    "@ministryofjustice/frontend": "12.0.2",
     "archiver": "^8.0.0",
     "better-sqlite3": "13.2.0",
-    "bng-library": "github:DEFRA/bng-library#08384c7edc168f6604056722d14b72095502c63f",
+    "bng-library": "github:DEFRA/bng-library#017cce9bea4d6eec8064b4ae3add8735f6adf57d",
     "dotenv": "^18.0.10",
     "govuk-frontend": "6.6.0",
-    "govuk-prototype-kit": "14.0.2",
-    "lru-cache": "11.5.3",
+    "govuk-prototype-kit": "14.0.5",
+    "lru-cache": "11.6.0",
     "multer": "^2.5.0",
     "ol": "^10.11.0",
-    "ol-mapbox-style": "^13.9.0",
-    "pdfkit": "0.20.2",
+    "ol-mapbox-style": "^13.11.0",
+    "pdfkit": "0.21.0",
     "shpjs": "^6.1.0",
-    "undici": "8.12.4"
+    "undici": "8.14.1"
   },
   "devDependencies": {
     "husky": "9.1.7",
-    "prettier": "3.10.1",
+    "prettier": "3.10.2",
     "xlsx": "https://cdn.sheetjs.com/xlsx-0.20.3/xlsx-0.20.3.tgz"
   },
   "overrides": {

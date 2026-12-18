@@ -36,6 +36,7 @@ const { registerLinearFeatureRoutes } = require('./routes/linear-features')
 const { registerFileConversionRoutes } = require('./routes/file-conversion')
 const { registerOnSiteBaselineRoutes } = require('./routes/on-site-baseline')
 const { registerOnSitePostInterventionRoutes } = require('./routes/on-site-post-intervention')
+const { isCreated } = require('./lib/habitat-fields')
 const { registerProjectRoutes } = require('./routes/project')
 const { registerMetricResultsRoutes } = require('./routes/metric-results')
 const { registerProjectDashboardRoutes } = require('./routes/project-dashboard')
@@ -112,7 +113,7 @@ router.get('/api/on-site-post-intervention/calculate-units', function (req, res)
       units = getBaselineUnits(fullHabitatBefore, area, conditionBefore)
     } else if (retentionCategory === 'Enhanced') {
       units = getEnhancementUnits(fullHabitatBefore, conditionBefore, fullHabitatAfter, area, conditionAfter, delayYears, advanceYears)
-    } else if (retentionCategory === 'Lost') {
+    } else if (isCreated(retentionCategory)) {
       //units = getCreationUnits(fullHabitatBefore, area, conditionBefore, fullHabitatAfter, conditionAfter, delayYears, advanceYears)
       units = getCreationUnits(area, fullHabitatAfter, conditionAfter, delayYears, advanceYears)
     }

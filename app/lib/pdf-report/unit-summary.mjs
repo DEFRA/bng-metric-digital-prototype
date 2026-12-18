@@ -90,15 +90,19 @@ export const CONDITION_SCORES = Object.freeze({
 })
 
 /**
- * Strategic significance multipliers, keyed by the template's own option
- * strings (including its double space in "strategy/ no"). Anything else —
- * including an empty column — takes the neutral multiplier, because "not in
- * a local strategy" is the metric's own default.
+ * Strategic significance multipliers, keyed by each template's own option
+ * strings: the Natural England template's three (including its double space
+ * in "strategy/ no"), and the BNG Service template's Low and High, as every
+ * LPA has published its LNRS. Anything else — including an empty column —
+ * takes the neutral multiplier, because "not in a local strategy" is the
+ * metric's own default.
  */
 export const STRATEGIC_SIGNIFICANCE_MULTIPLIERS = Object.freeze({
   'Formally identified in local strategy': 1.15,
   'Location ecologically desirable but not in local strategy': 1.1,
-  'Area/compensation not in local strategy/ no local strategy': 1
+  'Area/compensation not in local strategy/ no local strategy': 1,
+  High: 1.15,
+  Low: 1
 })
 const NEUTRAL_STRATEGIC_SIGNIFICANCE = 1
 

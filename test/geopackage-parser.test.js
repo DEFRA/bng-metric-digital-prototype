@@ -9,8 +9,14 @@ const { parseGeoPackage } = require('../app/lib/geopackage-parser')
 test('parseGeoPackage decodes a generated GeoPackage into layers and GeoJSON', async () => {
   // Build a realistic upload buffer with the same library API the gen-gpkg
   // route uses, so the test exercises the real feature layers and SRS 27700.
-  const { generateSyntheticGpkg } = await import('bng-library')
-  const out = generateSyntheticGpkg({ centre: [530000, 180000], numParcels: 5 })
+  // The Natural England template, named rather than left to the library's
+  // default, which is the BNG Service template.
+  const { generateSyntheticGpkg, FORMAT_LEGACY } = await import('bng-library')
+  const out = generateSyntheticGpkg({
+    centre: [530000, 180000],
+    numParcels: 5,
+    format: FORMAT_LEGACY
+  })
   const buffer = Buffer.isBuffer(out) ? out : out.buffer
 
   const { layers, geometries } = await parseGeoPackage(buffer)

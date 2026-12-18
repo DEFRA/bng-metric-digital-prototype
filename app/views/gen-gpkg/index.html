@@ -25,124 +25,131 @@
     </p>
 
     <p class="govuk-body">
-      Workbook mode reads a filled-in Statutory Biodiversity Metric workbook and produces a matching baseline + post-intervention pair in the Natural England template, or one file in the BNG Service template.
+      Random batch mode generates up to 200 synthetic GeoPackages at once, each with its own random settings, as many of them with a flaw as you ask for.
+    </p>
+
+    <p class="govuk-body">
+      Workbook mode reads a filled-in Statutory Biodiversity Metric workbook and produces a matching site.
+    </p>
+
+    <p class="govuk-body">
+      Every mode writes either template: the BNG Service template, as one file that holds the baseline and the post-intervention habitats, or the Natural England template, as a baseline file and a post-intervention file.
     </p>
 
     {% set syntheticBlock %}
       <div class="govuk-form-group">
         <label class="govuk-label" for="numParcels">Habitat parcels</label>
-        <div class="govuk-hint">How many habitat parcels to partition the Red Line Boundary into. 1–500.</div>
-        <input class="govuk-input govuk-input--width-5" id="numParcels" name="numParcels" type="number" step="1" min="1" max="500" value="50">
+        <div class="govuk-hint" id="numParcels-hint">How many habitat parcels to partition the Red Line Boundary into. 1–500.</div>
+        <input class="govuk-input govuk-input--width-5" id="numParcels" name="numParcels" aria-describedby="numParcels-hint" type="number" step="1" min="1" max="500" value="{{ form.numParcels or 50 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="numTrees">Individual trees</label>
-        <div class="govuk-hint">How many individual trees to place. 0–500 (0 leaves the layer empty). Trees alternate urban/rural and cycle through every size band — Small, Medium, Large, Very large — so 8 or more covers all size × type combinations. Defaults to 8.</div>
-        <input class="govuk-input govuk-input--width-5" id="numTrees" name="numTrees" type="number" step="1" min="0" max="500" value="8">
+        <div class="govuk-hint" id="numTrees-hint">How many individual trees to place. 0–500 (0 leaves the layer empty). Trees alternate urban/rural and cycle through every size band — Small, Medium, Large, Very large — so 8 or more covers all size × type combinations. Defaults to 8.</div>
+        <input class="govuk-input govuk-input--width-5" id="numTrees" name="numTrees" aria-describedby="numTrees-hint" type="number" step="1" min="0" max="500" value="{{ form.numTrees if form.numTrees is defined else 8 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="count">Number of files</label>
-        <div class="govuk-hint">Generate several distinct fixtures at once. Bundled as a .zip when more than one.</div>
-        <input class="govuk-input govuk-input--width-5" id="count" name="count" type="number" step="1" min="1" max="10" value="1">
+        <div class="govuk-hint" id="count-hint">Generate several distinct fixtures at once. Bundled as a .zip when more than one.</div>
+        <input class="govuk-input govuk-input--width-5" id="count" name="count" aria-describedby="count-hint" type="number" step="1" min="1" max="10" value="{{ form.count or 1 }}">
       </div>
+
+      {{ govukRadios({
+        name: "stage",
+        fieldset: { legend: { text: "Which stages", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "BNG Service template only. A Natural England template synthetic file is always one file." },
+        items: [
+          { value: "post-intervention", text: "Baseline and post-intervention (default)", checked: form.stage != "baseline" },
+          { value: "baseline", text: "Baseline only", hint: { text: "Leaves the post-intervention layers empty. Needed for the flaws marked baseline only." }, checked: form.stage == "baseline" }
+        ]
+      }) }}
 
       {{ govukCheckboxes({
         name: "bad",
         fieldset: { legend: { text: "Apply every composable geometric flaw", classes: "govuk-fieldset__legend--s" } },
         hint: { text: "Equivalent to --bad on the CLI. Mutually exclusive with individual flaw selection below." },
         items: [
-          { value: "on", text: "Yes, generate a multi-flaw bad fixture" }
+          { value: "on", text: "Yes, generate a multi-flaw bad fixture", checked: form.bad == "on" }
         ]
       }) }}
 
-      {{ govukCheckboxes({
-        name: "flaw",
-        fieldset: { legend: { text: "Geometric flaws", classes: "govuk-fieldset__legend--s" } },
-        hint: { text: "Each picks one invalid shape. Combinable, except where a flaw is marked standalone." },
-        items: flawGroups.geometric
-      }) }}
-
-      {{ govukCheckboxes({
-        name: "flaw",
-        fieldset: { legend: { text: "Empty-layer flaws", classes: "govuk-fieldset__legend--s" } },
-        hint: { text: "Structurally valid file with one feature layer present but empty. Not combinable with geometric flaws." },
-        items: flawGroups.empty
-      }) }}
-
-      {{ govukCheckboxes({
-        name: "flaw",
-        fieldset: { legend: { text: "Attribute-override flaws", classes: "govuk-fieldset__legend--s" } },
-        hint: { text: "File is geometrically valid; specific column values are pinned so a single attribute validator fires. Not combinable with geometric flaws." },
-        items: flawGroups.attribute
-      }) }}
+      {% for group in flawGroups %}
+        {{ govukCheckboxes({
+          name: "flaw",
+          idPrefix: "flaw-" + group.category,
+          fieldset: { legend: { text: group.legend, classes: "govuk-fieldset__legend--s" } },
+          hint: { text: group.hint } if group.hint else undefined,
+          items: group.items
+        }) }}
+      {% endfor %}
     {% endset %}
 
     {% set permutationsBlock %}
       <p class="govuk-body">
-        Generates the full scenario catalogue as paired baseline / post-intervention GeoPackages, covering every testing theme. Downloads as one .zip with a folder per purpose.
+        Generates the full scenario catalogue, covering every testing theme: a baseline and post-intervention pair per scenario in the Natural England template, or one GeoPackage per scenario in the BNG Service template. Downloads as one .zip with a folder per purpose.
       </p>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="purpose">Purpose</label>
-        <div class="govuk-hint">Restrict to one testing theme, or generate the whole catalogue.</div>
-        <select class="govuk-select" id="purpose" name="purpose">
+        <div class="govuk-hint" id="purpose-hint">Restrict to one testing theme, or generate the whole catalogue.</div>
+        <select class="govuk-select" id="purpose" name="purpose" aria-describedby="purpose-hint">
           <option value="all">All purposes</option>
           {% for p in purposes %}
-            <option value="{{ p }}">{{ p }}</option>
+            <option value="{{ p.value }}"{% if form.purpose == p.value %} selected{% endif %}>{{ p.text }}</option>
           {% endfor %}
         </select>
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="seed">Seed (optional)</label>
-        <div class="govuk-hint">An integer makes the output reproducible — the same seed always produces byte-identical files. Leave blank for fresh random geometry each time.</div>
-        <input class="govuk-input govuk-input--width-10" id="seed" name="seed" type="number" step="1">
+        <div class="govuk-hint" id="seed-hint">An integer makes the output reproducible — the same seed always produces byte-identical files. Leave blank for fresh random geometry each time.</div>
+        <input class="govuk-input govuk-input--width-10" id="seed" name="seed" aria-describedby="seed-hint" type="number" step="1" value="{{ form.seed }}">
+      </div>
+    {% endset %}
+
+    {% set randomBlock %}
+      <p class="govuk-body">
+        Generates a batch of GeoPackages whose content is drawn at random, file by file: how many habitat parcels and trees, the habitats, their conditions and interventions, and, in the BNG Service template, how many habitats get worse and whether the template's extra features are included. Downloads as one .zip with a manifest.json of each file's settings, seed included, so any file can be made again.
+      </p>
+
+      <div class="govuk-form-group">
+        <label class="govuk-label" for="randomCount">Number of GeoPackages</label>
+        <div class="govuk-hint" id="randomCount-hint">A whole number from 1 to 200.</div>
+        <input class="govuk-input govuk-input--width-5" id="randomCount" name="randomCount" aria-describedby="randomCount-hint" type="number" step="1" min="1" max="200" value="{{ form.randomCount or 10 }}">
+      </div>
+
+      <div class="govuk-form-group">
+        <label class="govuk-label" for="flawedCount">How many of them should contain flaws</label>
+        <div class="govuk-hint" id="flawedCount-hint">From 0 up to the number of GeoPackages. Each flawed file, chosen at random, carries one random flaw the service refuses, and its name ends with the flaw's. The manifest gives the error the service should refuse it with. The rest are valid. Leave at 0 for a batch of valid files.</div>
+        <input class="govuk-input govuk-input--width-5" id="flawedCount" name="flawedCount" aria-describedby="flawedCount-hint" type="number" step="1" min="0" max="200" value="{{ form.flawedCount or 0 }}">
       </div>
     {% endset %}
 
     {% set workbookBlock %}
       <div class="govuk-form-group">
         <label class="govuk-label" for="workbook">Workbook file</label>
-        <div class="govuk-hint">Filled-in Statutory Biodiversity Metric v4 workbook (.xlsx or .xlsm). Max 25 MB.</div>
-        <input class="govuk-file-upload" id="workbook" name="workbook" type="file" accept=".xlsx,.xlsm">
+        <div class="govuk-hint" id="workbook-hint">Filled-in Statutory Biodiversity Metric workbook, version 1.0.4 or 1.1.1 (.xlsx or .xlsm). Max 25 MB.</div>
+        <input class="govuk-file-upload" id="workbook" name="workbook" aria-describedby="workbook-hint" type="file" accept=".xlsx,.xlsm">
       </div>
-
-      {{ govukRadios({
-        name: "format",
-        fieldset: { legend: { text: "Template format", classes: "govuk-fieldset__legend--s" } },
-        items: [
-          {
-            value: "legacy",
-            text: "Natural England template (default)",
-            hint: { text: "A baseline file and a post-intervention file." },
-            checked: not form.format or form.format == "legacy"
-          },
-          {
-            value: "bng-service",
-            text: "BNG Service template",
-            hint: { text: "One file that holds the baseline and the post-intervention habitats. \"Baseline only\" leaves the post-intervention layers empty; the other two choices give the same file." },
-            checked: form.format == "bng-service"
-          }
-        ]
-      }) }}
 
       {{ govukRadios({
         name: "mode",
         fieldset: { legend: { text: "Which gpkgs to produce?", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "In the BNG Service template, \"Baseline only\" leaves the post-intervention layers empty; the other two choices give the same file." },
         items: [
-          { value: "both", text: "Both — baseline and post-intervention (default)", checked: true },
-          { value: "baseline", text: "Baseline only" },
-          { value: "post-intervention", text: "Post-intervention only" }
+          { value: "both", text: "Both — baseline and post-intervention (default)", checked: not form.mode or form.mode == "both" },
+          { value: "baseline", text: "Baseline only", checked: form.mode == "baseline" },
+          { value: "post-intervention", text: "Post-intervention only", checked: form.mode == "post-intervention" }
         ]
       }) }}
 
       {{ govukCheckboxes({
         name: "strict",
-        fieldset: { legend: { text: "Strict habitat parsing", classes: "govuk-fieldset__legend--s" } },
-        hint: { text: "Reject any row whose habitat type can't be mapped. Off by default — the generator skips unmapped rows and warns." },
+        fieldset: { legend: { text: "Check habitats against the metric", classes: "govuk-fieldset__legend--s" } },
+        hint: { text: "Off by default: every row is converted as written. On: a habitat row whose type, or whose condition for that type, is not in the metric is left out of the GeoPackage, and the page does not say which rows were left out. Hedgerows, watercourses and trees are not checked." },
         items: [
-          { value: "on", text: "Reject unmappable rows instead of skipping them" }
+          { value: "on", text: "Leave out habitat rows the metric does not recognise", checked: form.strict == "on" }
         ]
       }) }}
     {% endset %}
@@ -151,39 +158,66 @@
       <input type="hidden" name="_csrf" value="{{ csrfToken }}">
 
       {{ govukRadios({
+        name: "format",
+        fieldset: { legend: { text: "Template format", classes: "govuk-fieldset__legend--m" } },
+        items: [
+          {
+            value: "bng-service",
+            text: "BNG Service template (default)",
+            hint: { text: "One file that holds the baseline and the post-intervention habitats. The service takes it with the service-template flag on." },
+            checked: not form.format or form.format == "bng-service"
+          },
+          {
+            value: "legacy",
+            text: "Natural England template",
+            hint: { text: "A baseline file and a post-intervention file. The service takes it with the service-template flag off." },
+            checked: form.format == "legacy"
+          }
+        ]
+      }) }}
+
+      {{ govukRadios({
         name: "source",
-        fieldset: { legend: { text: "What kind of GeoPackage?", classes: "govuk-fieldset__legend--m" } },
+        fieldset: { legend: { text: "What kind of output?", classes: "govuk-fieldset__legend--m" } },
         items: [
           {
             value: "permutations",
             text: "Permutations — the full scenario catalogue as a .zip",
-            checked: true,
+            checked: not form.source or form.source == "permutations",
             conditional: { html: permutationsBlock }
+          },
+          {
+            value: "random",
+            text: "Random batch — a number of GeoPackages with random content, as a .zip",
+            checked: form.source == "random",
+            conditional: { html: randomBlock }
           },
           {
             value: "synthetic",
             text: "Synthetic — random geometry and attributes",
+            checked: form.source == "synthetic",
             conditional: { html: syntheticBlock }
           },
           {
             value: "workbook",
             text: "From a metric workbook (.xlsx / .xlsm)",
+            checked: form.source == "workbook",
             conditional: { html: workbookBlock }
           }
         ]
       }) }}
 
       <h2 class="govuk-heading-m govuk-!-margin-top-6">Location</h2>
-      <p class="govuk-hint">British National Grid easting and northing for the Red Line Boundary centre. Defaults to Maidenhead.</p>
+      <p class="govuk-hint" id="location-hint">British National Grid easting and northing for the Red Line Boundary centre. Defaults to Maidenhead.</p>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="centreEasting">Easting</label>
-        <input class="govuk-input govuk-input--width-10" id="centreEasting" name="centreEasting" type="number" step="1" value="530000">
+        <input class="govuk-input govuk-input--width-10" id="centreEasting" name="centreEasting" aria-describedby="location-hint" type="number" step="1" value="{{ form.centreEasting or 530000 }}">
       </div>
 
       <div class="govuk-form-group">
         <label class="govuk-label" for="centreNorthing">Northing</label>
-        <input class="govuk-input govuk-input--width-10" id="centreNorthing" name="centreNorthing" type="number" step="1" value="180000">
+        <input class="govuk-input govuk-input--width-10" id="centreNorthing" name="centreNorthing" aria-describedby="location-hint" type="number" step="1" value="{{ form.centreNorthing or 180000 }}">
       </div>
 
       {{ govukButton({ text: "Generate", isStartButton: true }) }}
