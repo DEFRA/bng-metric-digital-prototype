@@ -5,6 +5,7 @@
 {% from "govuk/components/tabs/macro.njk" import govukTabs %}
 {% from "govuk/components/inset-text/macro.njk" import govukInsetText %}
 {% from "dashboard/macro.njk" import appDashboard %}
+{% from "project-dashboard-v4/_column-filter.njk" import appColumnFilter %}
 
 {% block dashboardContent %}
   {% include "project-dashboard-v4/_results.html" %}
@@ -21,12 +22,16 @@
   {% else %}
     {% set tabItems = [] %}
     {% for tab in tabs %}
-      {% set panelHtml %}
-        {# Outside the pane so it stays put while the table scrolls. #}
-        <h3 class="govuk-heading-s govuk-!-margin-bottom-3">{{ tab.table.caption }}</h3>
+      {% set tableHtml %}
         <div class="moj-scrollable-pane app-scrollable-table app-scrollable-table--sticky-first" role="region" tabindex="0" aria-label="{{ tab.table.caption }}, scroll horizontally to see more columns">
           {{ appTable(tab.table) }}
         </div>
+      {% endset %}
+      {% set panelHtml %}
+        {# Outside the pane so it stays put while the table scrolls. #}
+        <h3 class="govuk-heading-s govuk-!-margin-bottom-3">{{ tab.table.caption }}</h3>
+        {# One column filter per tab, each remembering its own columns. #}
+        {{ appColumnFilter(tab.filter, tableHtml) }}
       {% endset %}
       {% set _ = tabItems.push({ label: tab.label, id: tab.id, panel: { html: panelHtml } }) %}
     {% endfor %}

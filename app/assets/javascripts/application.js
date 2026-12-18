@@ -6,7 +6,8 @@
 window.GOVUKPrototypeKit.documentReady(() => {
   // Baseline column filter (project-dashboard-v4). MOJ Frontend's initAll()
   // doesn't start the filter's toggle button, so start it here. It adds
-  // "Show filter" / "Hide filter" to the action bar and starts closed unless
+  // "Show / hide columns" to the action bar (one label for both states; the
+  // button's aria-expanded says which) and starts closed unless
   // the filter has data-start-hidden="false" (just after applying).
   const MOJFrontend = window.MOJFrontend
   if (MOJFrontend && MOJFrontend.FilterToggleButton) {
@@ -16,8 +17,8 @@ window.GOVUKPrototypeKit.documentReady(() => {
         new MOJFrontend.FilterToggleButton($filter, {
           bigModeMediaQuery: '(min-width: 64.0625em)',
           toggleButton: {
-            showText: 'Show filter',
-            hideText: 'Hide filter',
+            showText: 'Show / hide columns',
+            hideText: 'Show / hide columns',
             classes: 'govuk-button--secondary govuk-!-margin-bottom-3'
           },
           toggleButtonContainer: {

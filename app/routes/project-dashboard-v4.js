@@ -52,17 +52,61 @@
 // which shares the same cached require().
 const metric = structuredClone(require('../data/project-dashboard-v2.json'))
 
-// Round 6 moves the incomplete records from the baseline to the enhanced area
-// habitats: the two baseline rows the workbook couldn't score are dropped (as
-// if removed during data validation; neither has units, so totals are
-// unchanged), and two enhanced rows lose their target condition and so
-// their units. Those units then come off the workbook's post-intervention
-// results and trading summary, so the cards agree with the table totals.
-const DROPPED_BASELINE_REFS = ['AH-006', 'AH-011']
-const INCOMPLETE_ENHANCED_REFS = ['AH-008', 'AH-017']
-metric.area.baseline = metric.area.baseline.filter(
-  (h) => !DROPPED_BASELINE_REFS.includes(h.ref)
+// Round 7 tests incomplete baseline habitats: four area habitat rows show as
+// Incomplete. AH-006 and AH-011 are the two rows the workbook couldn't score
+// (Round 6 dropped them; neither has units, so totals are unchanged). AH-004
+// and AH-016 each lose their condition, and so their units, which then come
+// off the baseline results so the cards agree with the table total. Only
+// fields users can edit on the habitat page are left blank: strategic
+// significance is shown read-only, so AH-006 gets the baseline default.
+const INCOMPLETE_BASELINE_FIELDS = {
+  'AH-004': { condition: '', conditionScore: null },
+  'AH-016': { condition: '', conditionScore: null }
+}
+for (const h of metric.area.baseline) {
+  if (h.ref === 'AH-006' && !h.strategicSignificance) {
+    Object.assign(h, {
+      strategicSignificance: 'Low',
+      strategicSignificanceMultiplier: 1
+    })
+  }
+  const missing = INCOMPLETE_BASELINE_FIELDS[h.ref]
+  if (!missing || h.units == null) {
+    continue
+  }
+  // Recalculate everything derived from the baseline here, so it doesn't
+  // rely on the enhanced loop below. (The trading summary still includes
+  // these rows' losses; it's only shown once a post-intervention file is
+  // uploaded, which Round 7 never does.)
+  const r = metric.area.results
+  r.baselineUnits -= h.units
+  r.unitsRequired = r.baselineUnits * (1 + metric.project.targetPercentage)
+  r.netUnitChange = r.postInterventionUnits - r.baselineUnits
+  r.netPercentChange = r.netUnitChange / r.baselineUnits
+  r.unitDeficit = r.unitsRequired - r.postInterventionUnits
+  Object.assign(h, missing, { units: null })
+}
+
+// A blanked condition can't have been flagged, so drop the baseline flags
+// raised on it (AH-016: "‘Fairly Poor’ condition category used"). Flags on
+// post-intervention habitats that share the ref are a different record and
+// stay.
+metric.flags = metric.flags.filter(
+  (f) =>
+    !(
+      f.phase === 'Baseline' &&
+      f.unitType === 'Area habitat' &&
+      'condition' in (INCOMPLETE_BASELINE_FIELDS[f.ref] || {}) &&
+      /condition/i.test(f.detail)
+    )
 )
+
+// Round 6 moved the incomplete records to the enhanced area habitats: two
+// enhanced rows lose their target condition and so their units. Those units
+// then come off the workbook's post-intervention results and trading
+// summary, so the cards agree with the table totals. (Round 7 never shows
+// post-intervention results.)
+const INCOMPLETE_ENHANCED_REFS = ['AH-008', 'AH-017']
 metric.area.postIntervention.enhanced
   .filter((h) => INCOMPLETE_ENHANCED_REFS.includes(h.ref))
   .forEach((h) => {
@@ -479,21 +523,6 @@ function refCell(href, ref) {
   }
 }
 
-function totalRow(columns, unitsColumn, measureColumn, unitTotal, measure) {
-  return Array.from({ length: columns }, (_, i) => {
-    if (i === 0) {
-      return { html: '<strong>Total</strong>' }
-    }
-    if (i === unitsColumn) {
-      return { html: `<strong>${fixed(unitTotal)}</strong>`, format: 'numeric' }
-    }
-    if (i === measureColumn) {
-      return { html: `<strong>${measure}</strong>`, format: 'numeric' }
-    }
-    return {}
-  })
-}
-
 // Shared habitat cells, each sorting on its score / multiplier.
 // Habitat type wraps at 13em (see .app-scrollable-table__wrap): wide enough
 // for every habitat type in the data, and 137 of the metric's 140, to fit on
@@ -606,10 +635,11 @@ function interventionSplit(h, complete) {
   }
 }
 
+// One column each (Figma 5779:16498), showing units and area together.
 const SPLIT_COLUMNS = [
-  ['retained', 'Baseline area retained', 'Baseline units retained'],
-  ['enhanced', 'Baseline area enhanced', 'Baseline units enhanced'],
-  ['lost', 'Area habitat lost', 'Units lost']
+  ['retained', 'Baseline habitat retained'],
+  ['enhanced', 'Baseline habitat enhanced'],
+  ['lost', 'Baseline habitat lost']
 ]
 
 /**
@@ -682,37 +712,25 @@ function baselineColumns(section, complete) {
     // Without a post-intervention file the split can't be calculated, so
     // its cells show "No data" and have no total (always so in round 7).
     const noData = { ...NO_DATA, format: 'numeric' }
-    for (const [key, areaLabel, unitsLabel] of SPLIT_COLUMNS) {
-      columns.push(
-        {
-          key: `${key}-area`,
-          label: areaLabel,
-          head: { text: areaLabel, format: 'numeric' },
-          cell: (h, i) =>
-            complete
-              ? {
-                  text: hectares(splits[i][key].area),
-                  format: 'numeric',
-                  attributes: sortValue(splits[i][key].area)
-                }
-              : noData,
-          foot: complete ? strong(hectares(total(key, 'area'))) : undefined
-        },
-        {
-          key: `${key}-units`,
-          label: unitsLabel,
-          head: { text: unitsLabel, format: 'numeric' },
-          cell: (h, i) =>
-            complete
-              ? {
-                  text: fixed(splits[i][key].units),
-                  format: 'numeric',
-                  attributes: sortValue(splits[i][key].units)
-                }
-              : noData,
-          foot: complete ? strong(fixed(total(key, 'units'))) : undefined
-        }
-      )
+    for (const [key, label] of SPLIT_COLUMNS) {
+      columns.push({
+        key,
+        label,
+        head: { text: label, format: 'numeric' },
+        cell: (h, i) =>
+          complete
+            ? {
+                text: `${fixed(splits[i][key].units)} (${hectares(splits[i][key].area)})`,
+                format: 'numeric',
+                attributes: sortValue(splits[i][key].units)
+              }
+            : noData,
+        foot: complete
+          ? strong(
+              `${fixed(total(key, 'units'))} (${hectares(total(key, 'area'))})`
+            )
+          : undefined
+      })
     }
   }
   return columns
@@ -747,9 +765,16 @@ function baselineTable(section, complete, hidden = []) {
 // The baseline table section's id, so the filter returns users to it.
 const BASELINE_TABLE_ID = 'habitat-details'
 
+// Sessions saved before the split columns were merged hold keys like
+// 'retained-area' and 'retained-units'; map them to the merged column key.
+const OLD_SPLIT_COLUMN_KEY = /^(retained|enhanced|lost)-(area|units)$/
+
 function hiddenBaselineColumns(req, section) {
   const stored = req.session.data.baselineHiddenColumns || {}
-  return stored[section.id] || []
+  const keys = (stored[section.id] || []).map((key) =>
+    key.replace(OLD_SPLIT_COLUMN_KEY, '$1')
+  )
+  return [...new Set(keys)]
 }
 
 function setHiddenBaselineColumns(req, section, hidden) {
@@ -759,16 +784,44 @@ function setHiddenBaselineColumns(req, section, hidden) {
   }
 }
 
-// View model for the filter: checkboxes for each column but Ref, and the
-// hidden columns as removable tags under "Selected filters".
-function baselineFilter(section, complete, hidden) {
-  const href = sectionHref(section, 'baseline')
-  const optional = baselineColumns(section, complete).filter(
-    (c) => c.key !== 'ref'
-  )
+// Post intervention: one filter per tab, so hidden columns are kept per
+// section and per intervention ("retained", "enhanced", "created").
+function hiddenPostInterventionColumns(req, section, tab) {
+  const stored = req.session.data.postInterventionHiddenColumns || {}
+  return (stored[section.id] || {})[tab] || []
+}
+
+function setHiddenPostInterventionColumns(req, section, tab, hidden) {
+  const stored = req.session.data.postInterventionHiddenColumns || {}
+  req.session.data.postInterventionHiddenColumns = {
+    ...stored,
+    [section.id]: { ...(stored[section.id] || {}), [tab]: hidden }
+  }
+}
+
+/**
+ * View model for a column filter (view: _column-filter.njk): checkboxes for
+ * each column but Ref, and the hidden columns as removable tags under
+ * "Hidden columns". The tag and "Clear" links carry `query` (e.g. which tab
+ * they belong to) so the page knows which table they change.
+ * @param {object} options
+ * @param {string} options.href - the page the form and links go to
+ * @param {object[]} options.columns - every column, with `key` and `label`
+ * @param {string[]} options.hidden - keys of the hidden columns
+ * @param {string} options.name - the checkboxes' name
+ * @param {string} options.idPrefix - unique on the page
+ * @param {object} [options.query] - extra query parameters
+ */
+function columnFilter({ href, columns, hidden, name, idPrefix, query = {} }) {
+  const optional = columns.filter((c) => c.key !== 'ref')
   const hiddenColumns = optional.filter((c) => hidden.includes(c.key))
+  const link = (showColumn) =>
+    `${href}?${new URLSearchParams({ ...query, showColumn })}`
   return {
     action: href,
+    hiddenInputs: query,
+    name: name,
+    idPrefix: idPrefix,
     items: optional.map((c) => ({
       value: c.key,
       text: c.label,
@@ -776,17 +829,15 @@ function baselineFilter(section, complete, hidden) {
     })),
     selectedFilters: hiddenColumns.length
       ? {
-          heading: { text: 'Selected filters' },
-          clearLink: {
-            text: 'Clear filters',
-            href: `${href}?showColumn=all`
-          },
+          heading: { text: 'Hidden columns' },
+          clearLink: { text: 'Clear', href: link('all') },
+          // One group, so no group heading under "Hidden columns" (the view
+          // strips the empty <h3> MOJ's template still outputs).
           categories: [
             {
-              heading: { text: 'Hidden columns' },
               items: hiddenColumns.map((c) => ({
                 text: c.label,
-                href: `${href}?showColumn=${c.key}`
+                href: link(c.key)
               }))
             }
           ]
@@ -795,17 +846,46 @@ function baselineFilter(section, complete, hidden) {
   }
 }
 
+function baselineFilter(section, complete, hidden) {
+  return columnFilter({
+    href: sectionHref(section, 'baseline'),
+    columns: baselineColumns(section, complete),
+    hidden: hidden,
+    name: 'baselineColumns',
+    idPrefix: 'baselineColumns'
+  })
+}
+
+/**
+ * Applies a column filter request and returns the keys to hide, or null if
+ * the request isn't one. "Show / hide" sends the checked (shown) columns
+ * with columnsApplied; a tag or "Clear" sends showColumn (a key or "all").
+ * @param {object} query - req.query
+ * @param {string} shownName - the checkboxes' name
+ * @param {string[]} optional - every column key but Ref
+ * @param {string[]} hidden - the currently hidden keys
+ */
+function columnFilterChange(query, shownName, optional, hidden) {
+  if (query.columnsApplied) {
+    const shown = [].concat(query[shownName] || [])
+    return optional.filter((key) => !shown.includes(key))
+  }
+  if (query.showColumn) {
+    return query.showColumn === 'all'
+      ? []
+      : hidden.filter((key) => key !== query.showColumn)
+  }
+  return null
+}
+
 // Baseline detail "Intervention / Units (hectares)" table (Figma 3210).
 function interventionSplitTable(h, complete) {
   const split = interventionSplit(h, complete)
   return {
     classes: 'govuk-!-margin-bottom-7',
     head: [{ text: 'Intervention' }, { text: 'Units (hectares)' }],
-    rows: [
-      ['retained', 'Baseline habitat retained'],
-      ['enhanced', 'Baseline habitat enhanced'],
-      ['lost', 'Habitat lost']
-    ].map(([key, label]) => [
+    // Same labels as the baseline table's columns.
+    rows: SPLIT_COLUMNS.map(([key, label]) => [
       { text: label, classes: 'govuk-!-font-weight-bold' },
       // As in the baseline table: no post-intervention file, no split.
       complete
@@ -835,44 +915,29 @@ function isPostInterventionIncomplete(h, changed) {
 }
 
 /**
- * Post intervention table — columns per the Figma "Post intervention table"
+ * Post intervention table columns — per the Figma "Post intervention table"
  * components (4970:10636 header, 4970:11143 row). Retained shows the habitat
  * as it stands; Enhanced and Created add target condition, time to target
- * and difficulty. Missing values show "No data".
+ * and difficulty. Missing values show "No data". Each column has a `key`
+ * (for the column filter), a `label`, its `head` cell, a `cell(h)` builder
+ * and an optional `foot` (totals) cell, so any column but Ref can be left
+ * out.
  */
-function postInterventionTable(section, intervention) {
+function postInterventionColumns(section, intervention) {
   const rows = section.data.postIntervention[intervention.toLowerCase()]
-  if (!rows.length) {
-    return null
-  }
   const measure = section.measure
   const changed = intervention !== 'Retained'
-  const head = [
-    { text: 'Ref' },
-    { text: 'Status' },
-    { text: 'Units', format: 'numeric' },
-    { text: measure.label, format: 'numeric' }
-  ]
-    .concat(section.hasBroadHabitat ? [{ text: 'Broad habitat' }] : [])
-    .concat([
-      { text: 'Habitat type', classes: WRAP_HABITAT_TYPE },
-      { text: 'Distinctiveness' },
-      { text: 'Condition' },
-      { text: 'Strategic significance' }
-    ])
-    .concat(
-      changed
-        ? [
-            { text: 'Target condition' },
-            { text: 'Standard time to target' },
-            { text: 'Advance' },
-            { text: 'Delay' },
-            { text: 'Final time to target' },
-            { text: 'Standard difficulty' },
-            { text: 'Applied difficulty' }
-          ]
-        : []
-    )
+  const strong = (text) => ({
+    html: `<strong>${text}</strong>`,
+    format: 'numeric'
+  })
+  const column = (key, label, cell, extra = {}) => ({
+    key,
+    label,
+    head: { text: label, ...(extra.head || {}) },
+    cell,
+    foot: extra.foot
+  })
 
   const conditionCell = (h) => {
     if (intervention === 'Created') {
@@ -895,97 +960,126 @@ function postInterventionTable(section, intervention) {
     attributes: sortValue(value)
   })
 
+  const columns = [
+    column(
+      'ref',
+      'Ref',
+      (h) =>
+        refCell(
+          section.hasDetailPages &&
+            `${sectionHref(section, 'post-intervention')}/${slug(h.ref)}`,
+          h.ref
+        ),
+      { foot: { html: '<strong>Total</strong>' } }
+    ),
+    column('status', 'Status', (h) =>
+      statusCell(isPostInterventionIncomplete(h, changed))
+    ),
+    column('units', 'Units', (h) => unitsCell(h), {
+      head: { format: 'numeric' },
+      foot: strong(fixed(sum(rows, 'units')))
+    }),
+    column('measure', measure.label, (h) => measureCell(section, h), {
+      head: { format: 'numeric' },
+      foot: strong(measure.format(sum(rows, measure.key)))
+    })
+  ]
+  if (section.hasBroadHabitat) {
+    columns.push(
+      column('broad-habitat', 'Broad habitat', (h) =>
+        h.broadHabitat ? { text: h.broadHabitat } : NO_DATA
+      )
+    )
+  }
+  columns.push(
+    column(
+      'habitat-type',
+      'Habitat type',
+      (h) =>
+        h.habitatType
+          ? { text: h.habitatType, classes: WRAP_HABITAT_TYPE }
+          : NO_DATA,
+      { head: { classes: WRAP_HABITAT_TYPE } }
+    ),
+    column('distinctiveness', 'Distinctiveness', (h) =>
+      h.distinctiveness
+        ? {
+            text: distinctiveness(h.distinctiveness, h.distinctivenessScore),
+            attributes: sortValue(h.distinctivenessScore)
+          }
+        : NO_DATA
+    ),
+    column('condition', 'Condition', conditionCell),
+    column('strategic-significance', 'Strategic significance', (h) =>
+      h.strategicSignificance
+        ? {
+            text: strategicSignificance(
+              h.strategicSignificance,
+              h.strategicSignificanceMultiplier
+            ),
+            attributes: sortValue(h.strategicSignificanceMultiplier)
+          }
+        : NO_DATA
+    )
+  )
+  if (changed) {
+    columns.push(
+      column('target-condition', 'Target condition', (h) =>
+        h.targetCondition
+          ? {
+              text: condition(h.targetCondition, h.targetConditionScore),
+              attributes: sortValue(h.targetConditionScore)
+            }
+          : NO_DATA
+      ),
+      column('standard-time', 'Standard time to target', (h) =>
+        yearsCell(h.standardTime)
+      ),
+      column('advance', 'Advance', (h) => yearsCell(h.advanceYears)),
+      column('delay', 'Delay', (h) => yearsCell(h.delayYears)),
+      column('final-time', 'Final time to target', (h) =>
+        h.finalTime == null || h.finalTimeMultiplier == null
+          ? NO_DATA
+          : {
+              text: `${years(h.finalTime)} (${h.finalTimeMultiplier.toFixed(3)})`,
+              attributes: sortValue(h.finalTime)
+            }
+      ),
+      column('standard-difficulty', 'Standard difficulty', (h) => ({
+        text: `${h.standardDifficulty} (${DIFFICULTY_MULTIPLIERS[h.standardDifficulty]})`,
+        attributes: sortValue(DIFFICULTY_MULTIPLIERS[h.standardDifficulty])
+      })),
+      column('applied-difficulty', 'Applied difficulty', (h) => ({
+        text: `${h.appliedDifficulty} (${h.appliedDifficultyMultiplier})`,
+        attributes: sortValue(h.appliedDifficultyMultiplier)
+      }))
+    )
+  }
+  return columns
+}
+
+/**
+ * @param {object} section
+ * @param {string} intervention - "Retained", "Enhanced" or "Created"
+ * @param {string[]} [hidden] - keys of columns to leave out (column filter)
+ */
+function postInterventionTable(section, intervention, hidden = []) {
+  const rows = section.data.postIntervention[intervention.toLowerCase()]
+  if (!rows.length) {
+    return null
+  }
+  const columns = postInterventionColumns(section, intervention).filter(
+    (c) => !hidden.includes(c.key)
+  )
   return sortable({
     caption: `${intervention} ${section.noun === 'area' ? 'area habitats' : 'hedgerows'}`,
     // The view shows the caption as a heading above the scrollable pane, so it
     // doesn't scroll sideways with the table; the caption still names the
     // table for screen readers.
     captionClasses: 'govuk-visually-hidden',
-    head: head,
-    rows: rows.map((h) =>
-      [
-        refCell(
-          section.hasDetailPages &&
-            `${sectionHref(section, 'post-intervention')}/${slug(h.ref)}`,
-          h.ref
-        ),
-        statusCell(isPostInterventionIncomplete(h, changed)),
-        unitsCell(h),
-        measureCell(section, h)
-      ]
-        .concat(
-          section.hasBroadHabitat
-            ? [h.broadHabitat ? { text: h.broadHabitat } : NO_DATA]
-            : []
-        )
-        .concat([
-          h.habitatType
-            ? { text: h.habitatType, classes: WRAP_HABITAT_TYPE }
-            : NO_DATA,
-          h.distinctiveness
-            ? {
-                text: distinctiveness(
-                  h.distinctiveness,
-                  h.distinctivenessScore
-                ),
-                attributes: sortValue(h.distinctivenessScore)
-              }
-            : NO_DATA,
-          conditionCell(h),
-          h.strategicSignificance
-            ? {
-                text: strategicSignificance(
-                  h.strategicSignificance,
-                  h.strategicSignificanceMultiplier
-                ),
-                attributes: sortValue(h.strategicSignificanceMultiplier)
-              }
-            : NO_DATA
-        ])
-        .concat(
-          changed
-            ? [
-                h.targetCondition
-                  ? {
-                      text: condition(
-                        h.targetCondition,
-                        h.targetConditionScore
-                      ),
-                      attributes: sortValue(h.targetConditionScore)
-                    }
-                  : NO_DATA,
-                yearsCell(h.standardTime),
-                yearsCell(h.advanceYears),
-                yearsCell(h.delayYears),
-                h.finalTime == null || h.finalTimeMultiplier == null
-                  ? NO_DATA
-                  : {
-                      text: `${years(h.finalTime)} (${h.finalTimeMultiplier.toFixed(3)})`,
-                      attributes: sortValue(h.finalTime)
-                    },
-                {
-                  text: `${h.standardDifficulty} (${DIFFICULTY_MULTIPLIERS[h.standardDifficulty]})`,
-                  attributes: sortValue(
-                    DIFFICULTY_MULTIPLIERS[h.standardDifficulty]
-                  )
-                },
-                {
-                  text: `${h.appliedDifficulty} (${h.appliedDifficultyMultiplier})`,
-                  attributes: sortValue(h.appliedDifficultyMultiplier)
-                }
-              ]
-            : []
-        )
-    ),
-    foot: [
-      totalRow(
-        head.length,
-        2,
-        3,
-        sum(rows, 'units'),
-        measure.format(sum(rows, measure.key))
-      )
-    ]
+    head: columns.map((c) => c.head),
+    rows: rows.map((h) => columns.map((c) => c.cell(h))),
+    foot: [columns.map((c) => c.foot || {})]
   })
 }
 
@@ -1515,7 +1609,6 @@ const TRADING_SCENARIOS = [
               )
             ]
           },
-          { kind: 'result', title: 'Deficit after trading', value: -6.74 },
           {
             kind: 'surplus',
             title: 'Medium distinctiveness surplus',
@@ -1531,8 +1624,7 @@ const TRADING_SCENARIOS = [
           },
           {
             kind: 'result',
-            title: 'Surplus after trading',
-            hint: 'Units available to trade down',
+            title: 'Units available to trade down',
             value: 1.8
           }
         ]
@@ -1650,7 +1742,11 @@ const TRADING_SCENARIOS = [
               )
             ]
           },
-          { kind: 'result', title: 'Available for trading', value: 0.41 }
+          {
+            kind: 'result',
+            title: 'Units available to trade down',
+            value: 0.41
+          }
         ]
       },
       {
@@ -1950,25 +2046,32 @@ function scenarioSideNav(scenario) {
 /**
  * @param {string} current - "overview", "flags", "project-details" or a
  *   section id
- * @param {string} [sub] - "baseline"
+ * @param {string} [sub] - "trading-summary", "baseline" or "post-intervention"
+ * @param {boolean} [complete] - a post-intervention file was uploaded
  *
- * Round 7 (Figma 3200) lists only Baseline under each section: the trading
- * summary and post-intervention pages aren't part of the baseline flow.
+ * Round 7 (Figma 3200) lists only Baseline under each section in the
+ * baseline flow. After a complete project upload the trading summary and
+ * post-intervention pages are listed too, as in round 6.
  */
-function sideNav(current, sub) {
+function sideNav(current, sub, complete = false) {
+  const pages = complete
+    ? [
+        ['trading-summary', 'Trading summary'],
+        ['baseline', 'Baseline'],
+        ['post-intervention', 'Post intervention']
+      ]
+    : [['baseline', 'Baseline']]
   const sectionItem = (section) => ({
     text: section.title,
     href: sectionHref(section, 'summary'),
     current: current === section.id && !sub,
     items:
       current === section.id
-        ? [
-            {
-              text: 'Baseline',
-              href: sectionHref(section, 'baseline'),
-              current: sub === 'baseline'
-            }
-          ]
+        ? pages.map(([page, text]) => ({
+            text,
+            href: sectionHref(section, page),
+            current: sub === page
+          }))
         : undefined
   })
 
@@ -1998,15 +2101,27 @@ function sideNav(current, sub) {
   }
 }
 
-// Round 7 tests the baseline flow only: post-intervention results are never
-// shown, even if "Complete project" is chosen at upload.
-function isComplete() {
-  return false
+// Round 7 tests the baseline flow: post-intervention results are shown only
+// once "Complete project (baseline and post-intervention)" is chosen at
+// upload (saved by the Prototype Kit as data.uploadChoice).
+function isComplete(req) {
+  return req.session.data.uploadChoice === 'complete'
 }
 
 // Overview "Actions" (Figma 1000): outstanding work derived from the data.
 function overviewActions(req, complete) {
   const actions = []
+  // Round 7: baseline records missing an input the metric needs.
+  const incompleteBaseline = area.data.baseline.filter(isIncomplete).length
+  if (incompleteBaseline) {
+    actions.push({
+      description: `${incompleteBaseline} incomplete baseline area habitat ${incompleteBaseline === 1 ? 'record' : 'records'}`,
+      link: {
+        text: 'View area habitat baseline',
+        href: `${sectionHref(area, 'baseline')}#${BASELINE_TABLE_ID}`
+      }
+    })
+  }
   // Enhanced records only exist once the post-intervention file is uploaded.
   const incomplete = complete
     ? area.data.postIntervention.enhanced.filter((h) =>
@@ -2073,6 +2188,14 @@ function registerProjectDashboardV4Routes(router) {
   // The v2/v3 service name (Figma header: "Calculate biodiversity net gain"),
   // without renaming the other journeys that share app/config.json.
   router.use(BASE, function (req, res, next) {
+    // Save the session before any redirect. The Prototype Kit sends a
+    // redirect before its file session store has finished saving, and
+    // browsers follow it straight away, so the next page could read the
+    // session without the answer just given (e.g. "Complete project", or
+    // the columns just hidden).
+    const redirect = res.redirect.bind(res)
+    res.redirect = (...args) => req.session.save(() => redirect(...args))
+
     res.locals.serviceName = 'Calculate biodiversity net gain'
     // The service name links back to the start of the round 7 prototype.
     res.locals.serviceNameHref = BASE
@@ -2142,7 +2265,7 @@ function registerProjectDashboardV4Routes(router) {
     const areaResults = results(area, complete, 'overview')
     const hedgerowResults = results(SECTIONS.hedgerows, complete, 'overview')
     res.render('project-dashboard-v4/overview', {
-      sideNav: sideNav('overview'),
+      sideNav: sideNav('overview', undefined, complete),
       actionsTable: overviewActions(req, complete),
       areaResultsHeadline: areaResults.headline,
       areaResultsBreakdown: areaResults.breakdown,
@@ -2154,7 +2277,7 @@ function registerProjectDashboardV4Routes(router) {
 
   router.get(`${BASE}/flags`, function (req, res) {
     res.render('project-dashboard-v4/flags', {
-      sideNav: sideNav('flags'),
+      sideNav: sideNav('flags', undefined, isComplete(req)),
       flagsTable: flagsTable(isComplete(req))
     })
   })
@@ -2170,7 +2293,11 @@ function registerProjectDashboardV4Routes(router) {
           section: section,
           pageName: section.pageNames[page],
           complete: complete,
-          sideNav: sideNav(section.id, page === 'summary' ? undefined : page),
+          sideNav: sideNav(
+            section.id,
+            page === 'summary' ? undefined : page,
+            complete
+          ),
           resultsHeadline: sectionResults.headline,
           resultsBreakdown: sectionResults.breakdown,
           ...extra(complete)
@@ -2197,40 +2324,26 @@ function registerProjectDashboardV4Routes(router) {
 
     router.get(
       sectionHref(section, 'baseline'),
-      // Column filter: "Apply filters" and the tags come back here with a
+      // Column filter: "Show / hide" and the tags come back here with a
       // query, which is saved and then dropped with a redirect.
       function (req, res, next) {
-        const href = sectionHref(section, 'baseline')
         const optional = baselineColumns(section, isComplete(req))
           .map((c) => c.key)
           .filter((key) => key !== 'ref')
-        if (req.query.columnsApplied) {
-          const shown = [].concat(req.query.baselineColumns || [])
-          setHiddenBaselineColumns(
-            req,
-            section,
-            optional.filter((key) => !shown.includes(key))
-          )
-          // Keep the filter open to show what was applied.
-          req.session.baselineFilterOpen = true
-          // Land back on the table, not the top of the page.
-          return res.redirect(`${href}#${BASELINE_TABLE_ID}`)
+        const hidden = columnFilterChange(
+          req.query,
+          'baselineColumns',
+          optional,
+          hiddenBaselineColumns(req, section)
+        )
+        if (!hidden) {
+          return next()
         }
-        if (req.query.showColumn) {
-          setHiddenBaselineColumns(
-            req,
-            section,
-            req.query.showColumn === 'all'
-              ? []
-              : hiddenBaselineColumns(req, section).filter(
-                  (key) => key !== req.query.showColumn
-                )
-          )
-          req.session.baselineFilterOpen = true
-          // Land back on the table, not the top of the page.
-          return res.redirect(`${href}#${BASELINE_TABLE_ID}`)
-        }
-        next()
+        setHiddenBaselineColumns(req, section, hidden)
+        // Keep the filter open to show what was applied.
+        req.session.baselineFilterOpen = true
+        // Land back on the table, not the top of the page.
+        res.redirect(`${sectionHref(section, 'baseline')}#${BASELINE_TABLE_ID}`)
       },
       function (req, res, next) {
         const hidden = hiddenBaselineColumns(req, section)
@@ -2248,17 +2361,66 @@ function registerProjectDashboardV4Routes(router) {
 
     router.get(
       sectionHref(section, 'post-intervention'),
-      render('post-intervention', 'post-intervention', () => ({
-        // Only interventions with data get a tab (e.g. hedgerows here have
-        // no retained or enhanced rows). The view drops the tab strip when
-        // just one is left.
-        tabs: INTERVENTIONS.map((intervention) => ({
-          id: intervention.toLowerCase(),
-          label: intervention,
-          table: postInterventionTable(section, intervention)
-        })).filter((tab) => tab.table),
-        emptyText: `There are no post-intervention ${section.noun === 'area' ? 'area habitats' : 'hedgerows'}.`
-      }))
+      // Column filter, one per tab: as on the baseline page, plus `tab`
+      // ("retained", "enhanced" or "created") to say which table it changes.
+      function (req, res, next) {
+        const href = sectionHref(section, 'post-intervention')
+        const intervention = INTERVENTIONS.find(
+          (i) => i.toLowerCase() === req.query.tab
+        )
+        if (!intervention) {
+          return next()
+        }
+        const tab = intervention.toLowerCase()
+        const optional = postInterventionColumns(section, intervention)
+          .map((c) => c.key)
+          .filter((key) => key !== 'ref')
+        const hidden = columnFilterChange(
+          req.query,
+          'columns',
+          optional,
+          hiddenPostInterventionColumns(req, section, tab)
+        )
+        if (!hidden) {
+          return next()
+        }
+        setHiddenPostInterventionColumns(req, section, tab, hidden)
+        // Keep that tab's filter open to show what was applied.
+        req.session.postInterventionFilterOpen = tab
+        // The tabs component opens the tab named in the URL fragment.
+        res.redirect(`${href}#${tab}`)
+      },
+      function (req, res, next) {
+        const href = sectionHref(section, 'post-intervention')
+        const openTab = req.session.postInterventionFilterOpen
+        delete req.session.postInterventionFilterOpen
+        render('post-intervention', 'post-intervention', () => ({
+          // Only interventions with data get a tab (e.g. hedgerows here have
+          // no retained or enhanced rows). The view drops the tab strip when
+          // just one is left.
+          tabs: INTERVENTIONS.map((intervention) => {
+            const tab = intervention.toLowerCase()
+            const hidden = hiddenPostInterventionColumns(req, section, tab)
+            return {
+              id: tab,
+              label: intervention,
+              table: postInterventionTable(section, intervention, hidden),
+              filter: {
+                ...columnFilter({
+                  href: href,
+                  columns: postInterventionColumns(section, intervention),
+                  hidden: hidden,
+                  name: 'columns',
+                  idPrefix: `${tab}Columns`,
+                  query: { tab: tab }
+                }),
+                open: openTab === tab
+              }
+            }
+          }).filter((tab) => tab.table),
+          emptyText: `There are no post-intervention ${section.noun === 'area' ? 'area habitats' : 'hedgerows'}.`
+        }))(req, res, next)
+      }
     )
   }
 
@@ -2489,7 +2651,7 @@ function registerProjectDashboardV4Routes(router) {
 
   router.get(`${BASE}/project-details`, function (req, res) {
     res.render('project-dashboard-v4/project-details', {
-      sideNav: sideNav('project-details'),
+      sideNav: sideNav('project-details', undefined, isComplete(req)),
       localPlanningAuthorityItems: toItems(
         LOCAL_PLANNING_AUTHORITIES,
         req.session.data.localPlanningAuthority,

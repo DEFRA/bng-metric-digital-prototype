@@ -35,6 +35,9 @@
         <p class="govuk-body">Choose from the following options:</p>
       {% endset %}
 
+      {# The options are never pre-selected: each upload is a new choice, so
+         a previous "Baseline only" can't be carried on by just pressing
+         Continue. #}
       {{ govukRadios({
         name: "uploadChoice",
         fieldset: {
@@ -47,8 +50,8 @@
         hint: { html: introHtml },
         errorMessage: { text: error } if error else undefined,
         items: [
-          { value: "baseline", text: "Baseline only", checked: data.uploadChoice == "baseline" },
-          { value: "complete", text: "Complete project (baseline and post-intervention)", checked: data.uploadChoice == "complete" }
+          { value: "baseline", text: "Baseline only" },
+          { value: "complete", text: "Complete project (baseline and post-intervention)" }
         ]
       }) }}
 
