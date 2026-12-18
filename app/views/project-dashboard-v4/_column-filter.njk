@@ -1,0 +1,59 @@
+{#
+  Column filter (round 7): the MOJ "filter a list" layout, with a filter
+  beside a table for showing and hiding its columns. The MOJ filter script
+  adds the "Show / hide columns" button to the action bar (see
+  application.js) and starts the filter closed (open after applying).
+
+  `filter` is the view model from columnFilter() in the route: the form
+  action, hidden inputs, the checkbox name and id prefix, the items, the
+  "Hidden columns" tags and whether to start open. `tableHtml` is the
+  table, already wrapped in its scrollable pane.
+#}
+{% macro appColumnFilter(filter, tableHtml) %}
+{% from "govuk/components/checkboxes/macro.njk" import govukCheckboxes %}
+{% from "moj/components/filter/macro.njk" import mojFilter %}
+
+<div class="moj-filter-layout app-column-filter">
+  <div class="moj-filter-layout__filter">
+    <form method="get" action="{{ filter.action }}" novalidate>
+      <input type="hidden" name="columnsApplied" value="true">
+      {% for name, value in filter.hiddenInputs %}
+        <input type="hidden" name="{{ name }}" value="{{ value }}">
+      {% endfor %}
+
+      {% set optionsHtml %}
+        {{ govukCheckboxes({
+          idPrefix: filter.idPrefix,
+          name: filter.name,
+          classes: "govuk-checkboxes--small",
+          fieldset: {
+            legend: { text: "Columns", classes: "govuk-fieldset__legend--s" }
+          },
+          hint: { text: "Habitat reference (Ref) is always shown" },
+          items: filter.items
+        }) }}
+      {% endset %}
+
+      {# The single tag group has no heading; MOJ still writes an empty
+         <h3> for it, so take that out. The string matches the filter
+         template in @ministryofjustice/frontend 12.0.1 (pinned in
+         package.json); recheck it if that version changes. #}
+      {{ mojFilter({
+        heading: { text: "Data" },
+        selectedFilters: filter.selectedFilters,
+        submit: { text: "Show / hide" },
+        optionsHtml: optionsHtml,
+        attributes: { "data-start-hidden": "false" } if filter.open else {}
+      }) | replace('<h3 class="govuk-heading-s govuk-!-margin-bottom-0"></h3>', '') | safe }}
+    </form>
+  </div>
+
+  <div class="moj-filter-layout__content">
+    <div class="moj-action-bar">
+      <div class="moj-action-bar__filter"></div>
+    </div>
+
+    {{ tableHtml | safe }}
+  </div>
+</div>
+{% endmacro %}
