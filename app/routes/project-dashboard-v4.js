@@ -75,9 +75,17 @@ for (const h of metric.area.baseline) {
     continue
   }
   // Recalculate everything derived from the baseline here, so it doesn't
-  // rely on the enhanced loop below. (The trading summary still includes
-  // these rows' losses; it's only shown once a post-intervention file is
-  // uploaded, which Round 7 never does.)
+  // rely on the enhanced loop below: the results, and the trading summary
+  // (shown after a "Complete project" upload), which no longer counts these
+  // rows' losses.
+  if (tradingSummaryItem(metric.area, h)) {
+    changeTradingSummary(metric.area, h, h.units)
+  } else {
+    // A regenerated data file may not have this row as expected.
+    console.warn(
+      `project-dashboard-v4: ${h.ref} not in the trading summary as expected; its loss is still counted there`
+    )
+  }
   const r = metric.area.results
   r.baselineUnits -= h.units
   r.unitsRequired = r.baselineUnits * (1 + metric.project.targetPercentage)
@@ -104,8 +112,8 @@ metric.flags = metric.flags.filter(
 // Round 6 moved the incomplete records to the enhanced area habitats: two
 // enhanced rows lose their target condition and so their units. Those units
 // then come off the workbook's post-intervention results and trading
-// summary, so the cards agree with the table totals. (Round 7 never shows
-// post-intervention results.)
+// summary, so the cards agree with the table totals. (Round 7 shows
+// post-intervention results only after a "Complete project" upload.)
 const INCOMPLETE_ENHANCED_REFS = ['AH-008', 'AH-017']
 metric.area.postIntervention.enhanced
   .filter((h) => INCOMPLETE_ENHANCED_REFS.includes(h.ref))
@@ -133,16 +141,7 @@ metric.area.postIntervention.enhanced
  * trading summary item.
  */
 function removePostInterventionUnits(sectionData, h) {
-  const ts = sectionData.tradingSummary
-  const band = h.distinctiveness && ts[h.distinctiveness.toLowerCase()]
-  const item =
-    band &&
-    band.items &&
-    band.items.find(
-      (i) =>
-        i.broadHabitat === h.broadHabitat && i.habitatType === h.habitatType
-    )
-  if (h.units == null || !item) {
+  if (h.units == null || !tradingSummaryItem(sectionData, h)) {
     return false
   }
 
@@ -152,9 +151,39 @@ function removePostInterventionUnits(sectionData, h) {
   r.netPercentChange = r.netUnitChange / r.baselineUnits
   r.unitDeficit = r.unitsRequired - r.postInterventionUnits
 
-  item.change -= h.units
-  band.total -= h.units
-  band.cumulativeSurplus -= h.units
+  changeTradingSummary(sectionData, h, -h.units)
+  return true
+}
+
+// The trading summary item (band, broad habitat and habitat type) a row's
+// units count towards, or undefined. Medium and Low are the only bands the
+// trading summary itemises.
+function tradingSummaryItem(sectionData, h) {
+  const band =
+    h.distinctiveness &&
+    sectionData.tradingSummary[h.distinctiveness.toLowerCase()]
+  return (
+    band &&
+    band.items &&
+    band.items.find(
+      (i) =>
+        i.broadHabitat === h.broadHabitat && i.habitatType === h.habitatType
+    )
+  )
+}
+
+/**
+ * Change one trading summary item by `delta` units and recalculate the
+ * figures derived from it. An item's change is post-intervention units less
+ * baseline units, so taking out a post-intervention row's units lowers it
+ * and taking out a baseline row's units raises it.
+ */
+function changeTradingSummary(sectionData, h, delta) {
+  const ts = sectionData.tradingSummary
+  const band = ts[h.distinctiveness.toLowerCase()]
+  tradingSummaryItem(sectionData, h).change += delta
+  band.total += delta
+  band.cumulativeSurplus += delta
 
   // Medium: losses and gains are netted per broad habitat (same broad
   // habitat rule), and Low draws on what Medium has left over.
@@ -173,7 +202,6 @@ function removePostInterventionUnits(sectionData, h) {
     .reduce((a, b) => a + b, 0)
   ts.low.netChange = ts.low.total
   ts.low.unitsAvailableFromHigher = ts.medium.total
-  return true
 }
 
 const BASE = '/project-dashboard-v4'
@@ -710,7 +738,8 @@ function baselineColumns(section, complete) {
     const total = (key, field) =>
       splits.reduce((acc, sp) => acc + sp[key][field], 0)
     // Without a post-intervention file the split can't be calculated, so
-    // its cells show "No data" and have no total (always so in round 7).
+    // its cells show "No data" and have no total (in round 7, until a
+    // "Complete project" upload).
     const noData = { ...NO_DATA, format: 'numeric' }
     for (const [key, label] of SPLIT_COLUMNS) {
       columns.push({
@@ -2665,4 +2694,13 @@ function registerProjectDashboardV4Routes(router) {
   })
 }
 
-module.exports = { registerProjectDashboardV4Routes }
+module.exports = {
+  registerProjectDashboardV4Routes,
+  // For tests (test/project-dashboard-v4.test.js).
+  metric,
+  SECTIONS,
+  columnFilterChange,
+  hiddenBaselineColumns,
+  hiddenPostInterventionColumns,
+  setHiddenPostInterventionColumns
+}
