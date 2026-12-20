@@ -3,16 +3,26 @@
   flags, area habitats). Child views set `pageName` and fill
   `dashboardContent`; set `hideUploadButton` to drop the header action.
 
-  Round 7 layout (Figma 3200, from the round 6 "Full-width tables, 188px
-  menu" experiment): the page runs to the window edges with a 188px side
-  menu; content is capped at 992px (its width on a 1280px screen) except
-  anything wrapped in `.app-uncapped` (the baseline and flags tables). A
-  page that is only a table sets `tablesOnly`, so its header spans the
-  table width too.
+  Layout: a fixed 188px side menu, a 40px gap and the content filling the
+  rest (.app-sidebar-layout, from the round 6 "Full-width tables, 188px
+  menu" experiment).
+
+  Page width: Round 7 tests the baseline column filter first, so the page
+  keeps the round 6 width of 1280px, which leaves the content about 992px.
+
+  `fullWidth` (set below) switches the whole journey to the full-width
+  tables layout (Figma 3200). It isn't a per-page option: change it on that
+  line, not in a child view. Full width, the page runs to the window edges;
+  content is capped at 992px except anything wrapped in `.app-uncapped` (the
+  baseline and flags tables). A page that is only a table sets `tablesOnly`,
+  so its header spans the table width too. `.app-uncapped` and `tablesOnly`
+  do nothing at the 1280px width.
 #}
 {% extends "layouts/main.html" %}
 
-{% set bodyClasses = "app-fluid app-fluid--capped" %}
+{% set fullWidth = false %}
+
+{% set bodyClasses = "app-fluid app-fluid--capped" if fullWidth else "app-wide" %}
 
 {% from "govuk/components/button/macro.njk" import govukButton %}
 {% from "dashboard/macro.njk" import appSideNav %}

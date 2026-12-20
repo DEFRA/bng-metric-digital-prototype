@@ -1713,6 +1713,17 @@ $app-wide-page-width: 1280px;
   display: none;
 }
 
+// The action bar holds only the "Show / hide columns" button, so drop MOJ's
+// divider (and the space kept for it) that separates it from other actions.
+.app-column-filter .moj-action-bar__filter {
+  margin-right: 0;
+  padding-right: 0;
+
+  &::after {
+    content: none;
+  }
+}
+
 // MOJ builds its image paths from GOV.UK Frontend's assets folder, so in the
 // prototype kit the filter tags' remove (x) icons 404. Point them at MOJ's
 // own plugin assets.
