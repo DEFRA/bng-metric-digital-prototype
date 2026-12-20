@@ -41,7 +41,7 @@
       {{ tabItems[0].panel.html | safe }}
     {% else %}
       {# Figma opens on the first tab, "Retained" — govuk-frontend's default. #}
-      {{ govukTabs({ items: tabItems }) }}
+      {{ govukTabs({ items: tabItems, classes: "app-post-intervention-tabs" }) }}
     {% endif %}
   {% endif %}
 {% endblock %}
