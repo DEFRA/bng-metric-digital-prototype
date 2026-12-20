@@ -540,16 +540,27 @@ function sortable(table, initialColumn = 0) {
   }
 }
 
-// Reference cells are bold (GOV.UK override class), linked or not.
-function refCell(href, ref) {
+// Reference cells are bold (GOV.UK override class), linked or not. In the
+// habitat tables the cell carries the row's id (see rowId), so a detail page
+// can return the user to it.
+function refCell(href, ref, id) {
   return {
     ...(href
       ? { html: `<a class="govuk-link" href="${href}">${ref}</a>` }
       : { text: ref }),
     classes: 'govuk-!-font-weight-bold',
-    attributes: sortValue(ref)
+    attributes: { ...sortValue(ref), ...(id ? { id } : {}) }
   }
 }
+
+// A habitat's row in its baseline or post-intervention table, by its
+// reference (unique in each table), e.g. "row-ah-004". Back, Cancel and
+// Save on the detail page return to the table at this row; the browser
+// scrolls to it, and application.js opens the tab holding it.
+const rowId = (ref) => `row-${slug(ref)}`
+
+// The list page's address at a habitat's row.
+const atRow = (listHref, ref) => `${listHref}#${rowId(ref)}`
 
 // Shared habitat cells, each sorting on its score / multiplier.
 // Habitat type wraps at 13em (see .app-scrollable-table__wrap): wide enough
@@ -696,7 +707,8 @@ function baselineColumns(section, complete) {
         refCell(
           section.hasDetailPages &&
             `${sectionHref(section, 'baseline')}/${slug(h.ref)}`,
-          h.ref
+          h.ref,
+          rowId(h.ref)
         ),
       foot: { html: '<strong>Total</strong>' }
     },
@@ -997,7 +1009,8 @@ function postInterventionColumns(section, intervention) {
         refCell(
           section.hasDetailPages &&
             `${sectionHref(section, 'post-intervention')}/${slug(h.ref)}`,
-          h.ref
+          h.ref,
+          rowId(h.ref)
         ),
       { foot: { html: '<strong>Total</strong>' } }
     ),
@@ -2471,7 +2484,8 @@ function registerProjectDashboardV4Routes(router) {
       if (!habitat) {
         return next() // unknown ref: fall through to the 404 handler
       }
-      const back = returnTo(req, baselineList)
+      // Back and Cancel return to the habitat's row in the table.
+      const back = returnTo(req, atRow(baselineList, habitat.ref))
       res.render('project-dashboard-v4/baseline-habitat', {
         section: section,
         habitat: habitat,
@@ -2514,8 +2528,15 @@ function registerProjectDashboardV4Routes(router) {
       })
     })
 
-    router.post(`${baselineList}/:ref`, function (req, res) {
-      res.redirect(returnTo(req, baselineList).href)
+    // Save returns to the habitat's row in the table.
+    router.post(`${baselineList}/:ref`, function (req, res, next) {
+      const habitat = section.data.baseline.find(
+        (h) => slug(h.ref) === req.params.ref
+      )
+      if (!habitat) {
+        return next()
+      }
+      res.redirect(returnTo(req, atRow(baselineList, habitat.ref)).href)
     })
 
     // Renders the variant for the habitat's own intervention (Created /
@@ -2544,7 +2565,9 @@ function registerProjectDashboardV4Routes(router) {
         'targetCondition',
         condition(habitat.targetCondition, habitat.targetConditionScore)
       )
-      const back = returnTo(req, `${postList}#${intervention.toLowerCase()}`)
+      // Back and Cancel return to the habitat's row, in the tab holding it
+      // (its own intervention, even when previewing another variant).
+      const back = returnTo(req, atRow(postList, habitat.ref))
       // Keep ?from= and a previewed ?intervention= across the POST.
       const query = new URLSearchParams(back.query)
       if (previewing) {
@@ -2649,7 +2672,9 @@ function registerProjectDashboardV4Routes(router) {
           }
         ])
       }
-      res.redirect(returnTo(req, postList).href)
+      // Save returns to the habitat's row, in the tab that holds it after
+      // the Save (the table it's in decides the tab, see application.js).
+      res.redirect(returnTo(req, atRow(postList, habitat.ref)).href)
     })
   }
 

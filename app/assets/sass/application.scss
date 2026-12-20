@@ -1731,6 +1731,13 @@ $app-wide-page-width: 1280px;
   scroll-margin-top: govuk-spacing(9);
 }
 
+// A habitat's row (its Ref cell, id "row-…"), scrolled to on returning
+// from its details page: near the top of the screen, with a few rows'
+// space above so it's clear where it sits in the table.
+.app-scrollable-table [id^="row-"] {
+  scroll-margin-top: 20vh;
+}
+
 // MOJ builds its image paths from GOV.UK Frontend's assets folder, so in the
 // prototype kit the filter tags' remove (x) icons 404. Point them at MOJ's
 // own plugin assets.

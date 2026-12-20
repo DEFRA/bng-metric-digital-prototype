@@ -29,4 +29,33 @@ window.GOVUKPrototypeKit.documentReady(() => {
         })
       })
   }
+
+  // Returning from a habitat's details page (project-dashboard-v4): the
+  // address ends with the habitat's row, e.g. #row-ah-004. Without
+  // JavaScript the browser scrolls to it. With it, a row in a hidden tab
+  // (post intervention) needs its tab selected first; GOV.UK tabs only
+  // follow a tab's own #id, and read the selected tab from the page, so set
+  // it here. Then scroll to the row again, as the tabs and the column
+  // filter button change the page after the browser's first scroll.
+  const $row = window.location.hash.startsWith('#row-')
+    ? document.getElementById(window.location.hash.slice(1))
+    : null
+  if ($row) {
+    const $panel = $row.closest('.govuk-tabs__panel--hidden')
+    if ($panel) {
+      const $tabs = $panel.closest('.govuk-tabs')
+      $tabs.querySelectorAll('.govuk-tabs__list-item').forEach(($item) => {
+        const $tab = $item.querySelector('.govuk-tabs__tab')
+        const selected = $tab.hash === `#${$panel.id}`
+        $item.classList.toggle('govuk-tabs__list-item--selected', selected)
+        $tab.setAttribute('aria-selected', selected ? 'true' : 'false')
+        $tab.setAttribute('tabindex', selected ? '0' : '-1')
+      })
+      $tabs.querySelectorAll('.govuk-tabs__panel').forEach(($p) => {
+        $p.classList.toggle('govuk-tabs__panel--hidden', $p !== $panel)
+      })
+    }
+    // Space above the row comes from its scroll-margin-top (application.scss).
+    $row.scrollIntoView({ block: 'start' })
+  }
 })
