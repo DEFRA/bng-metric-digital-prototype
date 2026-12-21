@@ -21,7 +21,11 @@
           <li>{{ row }}</li>
         {% endfor %}
       </ul>
-      <p class="govuk-body">This usually means the workbook creates more area habitat than it loses. Check that the area created matches the area lost in the workbook.</p>
+      {% if areaShortfall %}
+        <p class="govuk-body">An area habitat row that could not be placed usually means the workbook creates more area habitat than it loses. Check that the area created matches the area lost in the workbook.</p>
+      {% else %}
+        <p class="govuk-body">Check these rows in the workbook.</p>
+      {% endif %}
     {% else %}
       <h1 class="govuk-heading-xl">Workbook didn't produce a usable site</h1>
       {{ govukWarningText({

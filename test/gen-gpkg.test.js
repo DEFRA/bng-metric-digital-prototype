@@ -6,6 +6,7 @@ const { Writable } = require('node:stream')
 const Database = require('better-sqlite3')
 const XLSX = require('xlsx')
 const {
+  hasAreaShortfall,
   sendZip,
   permutationsZipFiles,
   randomBatchFiles,
@@ -377,6 +378,23 @@ test('POST source=workbook names the rows it could not place, and gives no file'
   assert.deepEqual(rendered.data.missing, [
     'Area Habitats Post-Intervention H002'
   ])
+  assert.equal(rendered.data.areaShortfall, true)
+})
+
+test('blames a want of lost area only for an area habitat row with no shape', () => {
+  assert.equal(hasAreaShortfall(['Area Habitats Post-Intervention H002']), true)
+  assert.equal(hasAreaShortfall(['Area Habitats Baseline H001']), true)
+  assert.equal(
+    hasAreaShortfall([
+      'Hedgerows Post-Intervention HG001',
+      'Watercourses Baseline R001',
+      'Individual Trees Post-Intervention T001-2',
+      'Vertical Area Habitats Post-Intervention V002',
+      'Area Habitats Post-Intervention H001, enhanced into Facade-bound green wall, a vertical area habitat'
+    ]),
+    false
+  )
+  assert.equal(hasAreaShortfall([]), false)
 })
 
 // The Statutory Metric workbooks Defra published on GOV.UK (macro-disabled),

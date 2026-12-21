@@ -415,12 +415,14 @@ async function handleWorkbook(req, res, gen) {
   })
 
   // A workbook gives no file when it maps too little area to draw, or when a
-  // row in it could not be drawn: the generator names those rows (missing)
+  // row in it could not be placed: the generator names those rows (missing)
   // rather than write a file without them.
   if (!result.success) {
+    const missing = result.missing ?? []
     return res.status(422).render('gen-gpkg/result', {
       success: false,
-      missing: result.missing ?? [],
+      missing,
+      areaShortfall: hasAreaShortfall(missing),
       messages: result.messages
     })
   }
@@ -621,8 +623,21 @@ function registerGenGpkgRoutes(router) {
   )
 }
 
+// Whether a row was left out for want of ground: an area habitat with no
+// shape, which bng-library names bare (`Area Habitats Post-Intervention H002`).
+// Those usually mean the workbook creates more area habitat than it loses.
+// Other rows it names (a hedgerow, watercourse, tree or green wall that could
+// not be drawn, or an enhancement into a habitat its layer cannot hold, which
+// it names with why) have other causes.
+const AREA_HABITAT_ROW = /^Area Habitats (Baseline|Post-Intervention) [^,]+$/
+
+function hasAreaShortfall(missing) {
+  return missing.some((row) => AREA_HABITAT_ROW.test(row))
+}
+
 module.exports = {
   registerGenGpkgRoutes,
+  hasAreaShortfall,
   sendZip,
   permutationsZipFiles,
   randomBatchFiles
