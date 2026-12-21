@@ -414,9 +414,13 @@ async function handleWorkbook(req, res, gen) {
     format
   })
 
+  // A workbook gives no file when it maps too little area to draw, or when a
+  // row in it could not be drawn: the generator names those rows (missing)
+  // rather than write a file without them.
   if (!result.success) {
     return res.status(422).render('gen-gpkg/result', {
       success: false,
+      missing: result.missing ?? [],
       messages: result.messages
     })
   }

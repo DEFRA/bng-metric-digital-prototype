@@ -11,7 +11,7 @@ const {
   randomBatchFiles,
   registerGenGpkgRoutes
 } = require('../app/routes/gen-gpkg')
-const { makeWorkbookBuffer } = require('./helpers/metric-workbook')
+const { BARE_GROUND, makeWorkbookBuffer } = require('./helpers/metric-workbook')
 
 // Capture the POST handler the route registers, so a test can drive it with a
 // fake req/res without standing up the whole prototype-kit server (and its
@@ -288,6 +288,97 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
 
+// Green walls take no ground: the Metric leaves them out of the site area.
+// So a workbook whose created ground uses all the lost ground, as a correct
+// one's does, can still create walls, and the GeoPackage must hold them.
+test('POST source=workbook keeps the green walls a workbook creates on a site with no spare ground', async () => {
+  const wall = (type) => ({
+    broad: 'Urban',
+    type,
+    area: 0.25,
+    distinctiveness: 'Low',
+    condition: 'Moderate'
+  })
+  const res = await postWorkbook(
+    { format: 'bng-service', mode: 'both' },
+    {
+      buffer: makeWorkbookBuffer({
+        createdHabitats: [
+          BARE_GROUND,
+          wall('Facade-bound green wall'),
+          wall('Ground based green wall')
+        ]
+      }),
+      originalname: 'metric.xlsx'
+    }
+  )
+
+  const db = new Database(res.body())
+  try {
+    const walls = db
+      .prepare(
+        `SELECT "Retention Category" AS retention, "Proposed Habitat Type" AS type,
+                Area AS area, parent_uuid AS parent
+           FROM "Vertical Area Habitats Post-Intervention" ORDER BY fid`
+      )
+      .all()
+    assert.deepEqual(walls, [
+      {
+        retention: 'Created',
+        type: 'Facade-bound green wall',
+        area: 0.25,
+        parent: null
+      },
+      {
+        retention: 'Created',
+        type: 'Ground based green wall',
+        area: 0.25,
+        parent: null
+      }
+    ])
+  } finally {
+    db.close()
+  }
+  assert.equal(countRows(res.body(), 'Area Habitats Post-Intervention'), 1)
+})
+
+test('POST source=workbook names the rows it could not place, and gives no file', async () => {
+  const handler = getPostHandler()
+  const rendered = {}
+  const res = {
+    status(code) {
+      rendered.status = code
+      return res
+    },
+    render(view, data) {
+      rendered.view = view
+      rendered.data = data
+    }
+  }
+  // The baseline habitat is all kept, so the created one has no ground.
+  const req = {
+    body: { source: 'workbook', format: 'bng-service', mode: 'both' },
+    file: {
+      buffer: makeWorkbookBuffer({
+        retained: 1,
+        createdHabitats: [{ ...BARE_GROUND, area: 0.5 }]
+      }),
+      originalname: 'metric.xlsx'
+    }
+  }
+
+  await handler(req, res, (err) => {
+    if (err) throw err
+  })
+
+  assert.equal(rendered.status, 422)
+  assert.equal(rendered.view, 'gen-gpkg/result')
+  assert.equal(rendered.data.success, false)
+  assert.deepEqual(rendered.data.missing, [
+    'Area Habitats Post-Intervention H002'
+  ])
+})
+
 // The Statutory Metric workbooks Defra published on GOV.UK (macro-disabled),
 // each filled in for the same whole site and saved by Excel with its values
 // calculated, as a user's own workbook would be. bng-library's
@@ -425,7 +516,12 @@ for (const { version, wideSheet, wideRange } of METRIC_RELEASES) {
       res.headers['Content-Disposition']
     )
     assert.equal(countRows(out, 'Red Line Boundary'), 1)
-    assert.equal(countRows(out, 'Area Habitats Baseline'), 55)
+    // Of the 55 A-1 rows, 5 are green walls or hard structures, which take no
+    // ground: they are drawn as lines on the vertical layers. One is kept,
+    // one enhanced and three lost, and A-2 creates two more walls.
+    assert.equal(countRows(out, 'Area Habitats Baseline'), 50)
+    assert.equal(countRows(out, 'Vertical Area Habitats Baseline'), 5)
+    assert.equal(countRows(out, 'Vertical Area Habitats Post-Intervention'), 4)
     assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
     assert.equal(countRows(out, 'Watercourses Baseline'), 6)
     assert.equal(countRows(out, 'Individual Trees Baseline'), 24)
