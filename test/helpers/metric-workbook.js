@@ -5,8 +5,12 @@ const XLSX = require('xlsx')
 
 // A small metric workbook: one baseline habitat, lost, and one created
 // habitat. It has only the sheets and columns the workbook reader needs.
-// With createdHedgerowOnly, a created hedgerow replaces the created habitat.
-function makeWorkbookBuffer({ createdHedgerowOnly = false } = {}) {
+// With createdHedgerowOnly, a created hedgerow replaces the created habitat;
+// createdHedgerowKm sets its length.
+function makeWorkbookBuffer({
+  createdHedgerowOnly = false,
+  createdHedgerowKm = 0.1
+} = {}) {
   const significance =
     'Area/compensation not in local strategy/ no local strategy'
   const workbook = XLSX.utils.book_new()
@@ -85,7 +89,14 @@ function makeWorkbookBuffer({ createdHedgerowOnly = false } = {}) {
           'Strategic significance'
         ],
         [],
-        ['1', 'Native hedgerow', 0.1, 'Low', 'Moderate', significance]
+        [
+          '1',
+          'Native hedgerow',
+          createdHedgerowKm,
+          'Low',
+          'Moderate',
+          significance
+        ]
       ]),
       'B-2 On-Site Hedge Creation'
     )
