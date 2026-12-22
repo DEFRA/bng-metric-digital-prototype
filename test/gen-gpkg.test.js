@@ -288,6 +288,52 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
 
+// UAT #22 (BMD-1281): a hedgerow far longer than the 1 ha site holds was left
+// out of the file without a word. Generation now fails in either template,
+// naming the hedgerow, its length and the site's area, and no file is sent.
+for (const format of ['bng-service', 'legacy']) {
+  test(`POST source=workbook format=${format} refuses a hedgerow too long for the site`, async () => {
+    const handler = getPostHandler()
+    const rendered = {}
+    const res = {
+      status(code) {
+        rendered.status = code
+        return res
+      },
+      render(view, data) {
+        rendered.view = view
+        rendered.data = data
+      }
+    }
+    const req = {
+      body: { source: 'workbook', format, mode: 'both' },
+      file: {
+        buffer: makeWorkbookBuffer({
+          createdHedgerowOnly: true,
+          createdHedgerowKm: 23
+        }),
+        originalname: 'metric.xlsx'
+      }
+    }
+
+    await handler(req, res, (err) => {
+      if (err) throw err
+    })
+
+    assert.equal(rendered.status, 422)
+    assert.equal(rendered.view, 'gen-gpkg/result')
+    assert.equal(rendered.data.success, false)
+    assert.ok(
+      rendered.data.messages.some((m) =>
+        m.message.includes(
+          'Hedgerows Post-Intervention HG001, 23 km long, too long to fit inside the 1 ha site, which holds a line of at most 10 km'
+        )
+      ),
+      'the message names the hedgerow, its length and the site area'
+    )
+  })
+}
+
 // The Statutory Metric workbooks Defra published on GOV.UK (macro-disabled),
 // each filled in for the same whole site and saved by Excel with its values
 // calculated, as a user's own workbook would be. bng-library's
