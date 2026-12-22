@@ -18,12 +18,15 @@ const BARE_GROUND = {
 // With createdHedgerowOnly, a created hedgerow replaces the created habitat;
 // createdHedgerowKm sets its length. createdHabitats replaces the created
 // habitat with those given, and retained keeps that much of the baseline
-// habitat, losing the rest.
+// habitat, losing the rest. baselineHedgerow adds a baseline Native hedgerow
+// of `km`, with `retainedKm` of it retained and `enhancedKm` enhanced to Good
+// condition, as entered: they need not add up to its length.
 function makeWorkbookBuffer({
   createdHedgerowOnly = false,
   createdHedgerowKm = 0.1,
   createdHabitats = [BARE_GROUND],
-  retained = 0
+  retained = 0,
+  baselineHedgerow = null
 } = {}) {
   const significance =
     'Area/compensation not in local strategy/ no local strategy'
@@ -113,7 +116,66 @@ function makeWorkbookBuffer({
       'B-2 On-Site Hedge Creation'
     )
   }
+  if (baselineHedgerow) {
+    appendBaselineHedgerow(workbook, baselineHedgerow, significance)
+  }
   return XLSX.write(workbook, { type: 'buffer', bookType: 'xlsx' })
+}
+
+// A baseline hedgerow on B-1, and on B-3 the enhancement of any part of it
+// marked enhanced.
+function appendBaselineHedgerow(
+  workbook,
+  { km, retainedKm, enhancedKm },
+  significance
+) {
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      [
+        'Ref',
+        'Habitat type',
+        'Length (km)',
+        'Distinctiveness',
+        'Condition',
+        'Strategic significance',
+        'Length retained',
+        'Length enhanced',
+        'Length lost'
+      ],
+      [],
+      [
+        '1',
+        'Native hedgerow',
+        km,
+        'Low',
+        'Poor',
+        significance,
+        retainedKm,
+        enhancedKm,
+        Math.max(0, km - retainedKm - enhancedKm)
+      ]
+    ]),
+    'B-1 On-Site Hedge Baseline'
+  )
+  XLSX.utils.book_append_sheet(
+    workbook,
+    XLSX.utils.aoa_to_sheet([
+      [
+        'Baseline ref',
+        'Length (km)',
+        'Proposed habitat',
+        'Distinctiveness',
+        'Condition',
+        'Strategic significance'
+      ],
+      [],
+      ...(enhancedKm > 0
+        ? [['1', enhancedKm, 'Native hedgerow', 'Low', 'Good', significance]]
+        : [])
+    ]),
+    'B-3 On-Site Hedge Enhancement'
+  )
 }
 
 // Generate a BNG Service GeoPackage from the small workbook, and write it to a
