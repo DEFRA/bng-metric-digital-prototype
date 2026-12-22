@@ -425,12 +425,17 @@ for (const { version, wideSheet, wideRange } of METRIC_RELEASES) {
       res.headers['Content-Disposition']
     )
     assert.equal(countRows(out, 'Red Line Boundary'), 1)
-    assert.equal(countRows(out, 'Area Habitats Baseline'), 55)
+    // The workbook's 55 area habitats include 4 green walls and an intertidal
+    // hard structure, which are drawn as vertical area habitats: lines that
+    // take no ground.
+    assert.equal(countRows(out, 'Area Habitats Baseline'), 50)
+    assert.equal(countRows(out, 'Vertical Area Habitats Baseline'), 5)
     assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
     assert.equal(countRows(out, 'Watercourses Baseline'), 6)
     assert.equal(countRows(out, 'Individual Trees Baseline'), 24)
     for (const layer of [
       'Area Habitats Post-Intervention',
+      'Vertical Area Habitats Post-Intervention',
       'Hedgerows Post-Intervention',
       'Watercourses Post-Intervention',
       'Individual Trees Post-Intervention'
