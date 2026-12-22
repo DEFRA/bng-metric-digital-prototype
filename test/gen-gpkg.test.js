@@ -6,12 +6,13 @@ const { Writable } = require('node:stream')
 const Database = require('better-sqlite3')
 const XLSX = require('xlsx')
 const {
+  hasAreaShortfall,
   sendZip,
   permutationsZipFiles,
   randomBatchFiles,
   registerGenGpkgRoutes
 } = require('../app/routes/gen-gpkg')
-const { makeWorkbookBuffer } = require('./helpers/metric-workbook')
+const { BARE_GROUND, makeWorkbookBuffer } = require('./helpers/metric-workbook')
 
 // Capture the POST handler the route registers, so a test can drive it with a
 // fake req/res without standing up the whole prototype-kit server (and its
@@ -288,6 +289,114 @@ test('POST source=workbook format=legacy keeps the baseline and post-interventio
   assert.match(res.headers['Content-Disposition'], /bng-from-workbook-\d+\.zip/)
 })
 
+// Green walls take no ground: the Metric leaves them out of the site area.
+// So a workbook whose created ground uses all the lost ground, as a correct
+// one's does, can still create walls, and the GeoPackage must hold them.
+test('POST source=workbook keeps the green walls a workbook creates on a site with no spare ground', async () => {
+  const wall = (type) => ({
+    broad: 'Urban',
+    type,
+    area: 0.25,
+    distinctiveness: 'Low',
+    condition: 'Moderate'
+  })
+  const res = await postWorkbook(
+    { format: 'bng-service', mode: 'both' },
+    {
+      buffer: makeWorkbookBuffer({
+        createdHabitats: [
+          BARE_GROUND,
+          wall('Facade-bound green wall'),
+          wall('Ground based green wall')
+        ]
+      }),
+      originalname: 'metric.xlsx'
+    }
+  )
+
+  const db = new Database(res.body())
+  try {
+    const walls = db
+      .prepare(
+        `SELECT "Retention Category" AS retention, "Proposed Habitat Type" AS type,
+                Area AS area, parent_uuid AS parent
+           FROM "Vertical Area Habitats Post-Intervention" ORDER BY fid`
+      )
+      .all()
+    assert.deepEqual(walls, [
+      {
+        retention: 'Created',
+        type: 'Facade-bound green wall',
+        area: 0.25,
+        parent: null
+      },
+      {
+        retention: 'Created',
+        type: 'Ground based green wall',
+        area: 0.25,
+        parent: null
+      }
+    ])
+  } finally {
+    db.close()
+  }
+  assert.equal(countRows(res.body(), 'Area Habitats Post-Intervention'), 1)
+})
+
+test('POST source=workbook names the rows it could not place, and gives no file', async () => {
+  const handler = getPostHandler()
+  const rendered = {}
+  const res = {
+    status(code) {
+      rendered.status = code
+      return res
+    },
+    render(view, data) {
+      rendered.view = view
+      rendered.data = data
+    }
+  }
+  // The baseline habitat is all kept, so the created one has no ground.
+  const req = {
+    body: { source: 'workbook', format: 'bng-service', mode: 'both' },
+    file: {
+      buffer: makeWorkbookBuffer({
+        retained: 1,
+        createdHabitats: [{ ...BARE_GROUND, area: 0.5 }]
+      }),
+      originalname: 'metric.xlsx'
+    }
+  }
+
+  await handler(req, res, (err) => {
+    if (err) throw err
+  })
+
+  assert.equal(rendered.status, 422)
+  assert.equal(rendered.view, 'gen-gpkg/result')
+  assert.equal(rendered.data.success, false)
+  assert.deepEqual(rendered.data.missing, [
+    'Area Habitats Post-Intervention H002'
+  ])
+  assert.equal(rendered.data.areaShortfall, true)
+})
+
+test('blames a want of lost area only for an area habitat row with no shape', () => {
+  assert.equal(hasAreaShortfall(['Area Habitats Post-Intervention H002']), true)
+  assert.equal(hasAreaShortfall(['Area Habitats Baseline H001']), true)
+  assert.equal(
+    hasAreaShortfall([
+      'Hedgerows Post-Intervention HG001',
+      'Watercourses Baseline R001',
+      'Individual Trees Post-Intervention T001-2',
+      'Vertical Area Habitats Post-Intervention V002',
+      'Area Habitats Post-Intervention H001, enhanced into Facade-bound green wall, a vertical area habitat'
+    ]),
+    false
+  )
+  assert.equal(hasAreaShortfall([]), false)
+})
+
 // UAT #22 (BMD-1281): a hedgerow far longer than the 1 ha site holds was left
 // out of the file without a word. Generation now fails in either template,
 // naming the hedgerow, its length and the site's area, and no file is sent.
@@ -331,6 +440,11 @@ for (const format of ['bng-service', 'legacy']) {
       ),
       'the message names the hedgerow, its length and the site area'
     )
+    // The result page lists it, with why, and gives no lost-area advice.
+    assert.deepEqual(rendered.data.missing, [
+      'Hedgerows Post-Intervention HG001, 23 km long, too long to fit inside the 1 ha site, which holds a line of at most 10 km'
+    ])
+    assert.equal(rendered.data.areaShortfall, false)
   })
 }
 
@@ -471,11 +585,12 @@ for (const { version, wideSheet, wideRange } of METRIC_RELEASES) {
       res.headers['Content-Disposition']
     )
     assert.equal(countRows(out, 'Red Line Boundary'), 1)
-    // The workbook's 55 area habitats include 4 green walls and an intertidal
-    // hard structure, which are drawn as vertical area habitats: lines that
-    // take no ground.
+    // Of the 55 A-1 rows, 5 are green walls or hard structures, which take no
+    // ground: they are drawn as lines on the vertical layers. One is kept,
+    // one enhanced and three lost, and A-2 creates two more walls.
     assert.equal(countRows(out, 'Area Habitats Baseline'), 50)
     assert.equal(countRows(out, 'Vertical Area Habitats Baseline'), 5)
+    assert.equal(countRows(out, 'Vertical Area Habitats Post-Intervention'), 4)
     assert.equal(countRows(out, 'Hedgerows Baseline'), 13)
     assert.equal(countRows(out, 'Watercourses Baseline'), 6)
     assert.equal(countRows(out, 'Individual Trees Baseline'), 24)

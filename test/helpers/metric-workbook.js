@@ -3,13 +3,27 @@ const os = require('node:os')
 const path = require('node:path')
 const XLSX = require('xlsx')
 
-// A small metric workbook: one baseline habitat, lost, and one created
+// The one habitat the small workbook creates by default: 1 ha of Bare ground,
+// on the 1 ha its baseline habitat loses.
+const BARE_GROUND = {
+  broad: 'Urban',
+  type: 'Bare ground',
+  area: 1,
+  distinctiveness: 'Low',
+  condition: 'Moderate'
+}
+
+// A small metric workbook: one 1 ha baseline habitat, lost, and one created
 // habitat. It has only the sheets and columns the workbook reader needs.
 // With createdHedgerowOnly, a created hedgerow replaces the created habitat;
-// createdHedgerowKm sets its length.
+// createdHedgerowKm sets its length. createdHabitats replaces the created
+// habitat with those given, and retained keeps that much of the baseline
+// habitat, losing the rest.
 function makeWorkbookBuffer({
   createdHedgerowOnly = false,
-  createdHedgerowKm = 0.1
+  createdHedgerowKm = 0.1,
+  createdHabitats = [BARE_GROUND],
+  retained = 0
 } = {}) {
   const significance =
     'Area/compensation not in local strategy/ no local strategy'
@@ -38,9 +52,9 @@ function makeWorkbookBuffer({
         'V.Low',
         'N/A - Other',
         significance,
+        retained,
         0,
-        0,
-        1
+        1 - retained
       ]
     ]),
     'A-1 On-Site Habitat Baseline'
@@ -61,18 +75,16 @@ function makeWorkbookBuffer({
       [],
       ...(createdHedgerowOnly
         ? []
-        : [
-            [
-              '1',
-              'Urban',
-              'Bare ground',
-              'Urban - Bare ground',
-              1,
-              'Low',
-              'Moderate',
-              significance
-            ]
-          ])
+        : createdHabitats.map((h, i) => [
+            String(i + 1),
+            h.broad,
+            h.type,
+            `${h.broad} - ${h.type}`,
+            h.area,
+            h.distinctiveness,
+            h.condition,
+            significance
+          ]))
     ]),
     'A-2 On-Site Habitat Creation'
   )
@@ -124,4 +136,4 @@ async function writeBngServiceFile(mode = 'both', workbookOptions = {}) {
   return target
 }
 
-module.exports = { makeWorkbookBuffer, writeBngServiceFile }
+module.exports = { BARE_GROUND, makeWorkbookBuffer, writeBngServiceFile }
