@@ -15,11 +15,13 @@ const BARE_GROUND = {
 
 // A small metric workbook: one 1 ha baseline habitat, lost, and one created
 // habitat. It has only the sheets and columns the workbook reader needs.
-// With createdHedgerowOnly, a created hedgerow replaces the created habitat.
-// createdHabitats replaces the created habitat with those given, and
-// retained keeps that much of the baseline habitat, losing the rest.
+// With createdHedgerowOnly, a created hedgerow replaces the created habitat;
+// createdHedgerowKm sets its length. createdHabitats replaces the created
+// habitat with those given, and retained keeps that much of the baseline
+// habitat, losing the rest.
 function makeWorkbookBuffer({
   createdHedgerowOnly = false,
+  createdHedgerowKm = 0.1,
   createdHabitats = [BARE_GROUND],
   retained = 0
 } = {}) {
@@ -99,7 +101,14 @@ function makeWorkbookBuffer({
           'Strategic significance'
         ],
         [],
-        ['1', 'Native hedgerow', 0.1, 'Low', 'Moderate', significance]
+        [
+          '1',
+          'Native hedgerow',
+          createdHedgerowKm,
+          'Low',
+          'Moderate',
+          significance
+        ]
       ]),
       'B-2 On-Site Hedge Creation'
     )
