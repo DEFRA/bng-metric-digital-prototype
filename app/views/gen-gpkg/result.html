@@ -9,6 +9,23 @@
 
     {% if success %}
       <h1 class="govuk-heading-xl">GeoPackage generated</h1>
+    {% elif missing and missing.length %}
+      <h1 class="govuk-heading-xl">Workbook didn't produce a GeoPackage</h1>
+      {{ govukWarningText({
+        text: "Some rows in the workbook could not be placed on the map, so no GeoPackage was generated. A file without them would not match the workbook.",
+        iconFallbackText: "Warning"
+      }) }}
+      <p class="govuk-body">These rows could not be placed:</p>
+      <ul class="govuk-list govuk-list--bullet">
+        {% for row in missing %}
+          <li>{{ row }}</li>
+        {% endfor %}
+      </ul>
+      {% if areaShortfall %}
+        <p class="govuk-body">An area habitat row that could not be placed usually means the workbook creates more area habitat than it loses. Check that the area created matches the area lost in the workbook.</p>
+      {% else %}
+        <p class="govuk-body">Check these rows in the workbook.</p>
+      {% endif %}
     {% else %}
       <h1 class="govuk-heading-xl">Workbook didn't produce a usable site</h1>
       {{ govukWarningText({
