@@ -343,6 +343,44 @@ test('POST source=workbook keeps the green walls a workbook creates on a site wi
   assert.equal(countRows(res.body(), 'Area Habitats Post-Intervention'), 1)
 })
 
+// UAT #18: a 1 km hedgerow with 0.6 km retained and 0.8 km enhanced, made to
+// test that the service catches parts longer than their hedgerow, came out
+// with the enhanced part cut to 0.4 km, so there was nothing to catch. Each
+// part now keeps the length the metric gives it, linked to its hedgerow.
+test("POST source=workbook keeps a hedgerow's retained and enhanced lengths when they are longer than it", async () => {
+  const res = await postWorkbook(
+    { format: 'bng-service', mode: 'both' },
+    {
+      buffer: makeWorkbookBuffer({
+        retained: 1,
+        createdHabitats: [],
+        baselineHedgerow: { km: 1, retainedKm: 0.6, enhancedKm: 0.8 }
+      }),
+      originalname: 'metric.xlsx'
+    }
+  )
+
+  const db = new Database(res.body())
+  try {
+    const parent = db
+      .prepare('SELECT feature_uuid AS uuid FROM "Hedgerows Baseline"')
+      .get().uuid
+    const parts = db
+      .prepare(
+        `SELECT "Habitat Ref" AS ref, "Retention Category" AS retention,
+                ROUND(Length, 3) AS length, parent_uuid AS parent
+           FROM "Hedgerows Post-Intervention" ORDER BY fid`
+      )
+      .all()
+    assert.deepEqual(parts, [
+      { ref: 'HG001a', retention: 'Retained', length: 600, parent },
+      { ref: 'HG001b', retention: 'Enhanced', length: 800, parent }
+    ])
+  } finally {
+    db.close()
+  }
+})
+
 test('POST source=workbook names the rows it could not place, and gives no file', async () => {
   const handler = getPostHandler()
   const rendered = {}
