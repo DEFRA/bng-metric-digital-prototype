@@ -35,7 +35,7 @@
     "@ministryofjustice/frontend": "12.0.2",
     "archiver": "^8.0.0",
     "better-sqlite3": "13.2.0",
-    "bng-library": "github:DEFRA/bng-library#6d7c1be24e39992a7b0099969feb9b297080569d",
+    "bng-library": "github:DEFRA/bng-library#aeedb1af157168a026d868d178337ec489d1c925",
     "dotenv": "^18.0.10",
     "govuk-frontend": "6.6.0",
     "govuk-prototype-kit": "14.0.5",
