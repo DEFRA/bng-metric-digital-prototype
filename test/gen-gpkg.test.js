@@ -419,6 +419,45 @@ test('POST source=workbook names the rows it could not place, and gives no file'
   assert.equal(rendered.data.areaShortfall, true)
 })
 
+test('POST source=workbook names a created habitat the lost ground is too small for, with the hint', async () => {
+  const handler = getPostHandler()
+  const rendered = {}
+  const res = {
+    status(code) {
+      rendered.status = code
+      return res
+    },
+    render(view, data) {
+      rendered.view = view
+      rendered.data = data
+    }
+  }
+  // Half the 1 ha baseline is lost, and 0.7 ha is created on it.
+  const req = {
+    body: { source: 'workbook', format: 'bng-service', mode: 'both' },
+    file: {
+      buffer: makeWorkbookBuffer({
+        retained: 0.5,
+        createdHabitats: [{ ...BARE_GROUND, area: 0.7 }]
+      }),
+      originalname: 'metric.xlsx'
+    }
+  }
+
+  await handler(req, res, (err) => {
+    if (err) throw err
+  })
+
+  assert.equal(rendered.status, 422)
+  assert.equal(rendered.data.success, false)
+  assert.equal(rendered.data.missing.length, 1)
+  assert.match(
+    rendered.data.missing[0],
+    /^Area Habitats Post-Intervention H\d{3}, .*created as 0\.7 ha .*but only 0\.5 ha could be drawn, 0\.2 ha \(2,000 m²\) short: the metric creates more area habitat than it loses/
+  )
+  assert.equal(rendered.data.areaShortfall, true)
+})
+
 test('blames a want of lost area only for an area habitat row with no shape', () => {
   assert.equal(hasAreaShortfall(['Area Habitats Post-Intervention H002']), true)
   assert.equal(hasAreaShortfall(['Area Habitats Baseline H001']), true)
@@ -433,6 +472,21 @@ test('blames a want of lost area only for an area habitat row with no shape', ()
     false
   )
   assert.equal(hasAreaShortfall([]), false)
+})
+
+test('blames a want of lost area for an area habitat drawn short of its metric area', () => {
+  assert.equal(
+    hasAreaShortfall([
+      'Area Habitats Post-Intervention H004, Other neutral grassland created as 0.75 ha (A-2 Ref 1), but only 0.3 ha could be drawn, 0.45 ha (4,500 m²) short: the metric creates more area habitat than it loses, so reduce the created area by that much. The metric\'s own check allows up to 0.01 ha between them, so it may still say "Area Acceptable"'
+    ]),
+    true
+  )
+  assert.equal(
+    hasAreaShortfall([
+      'Area Habitats Post-Intervention H002, a 0.30005 ha piece of the Other neutral grassland created as 0.80005 ha (A-2 Ref 1), split across lost parcels, but only 0.3 ha could be drawn, 0.00005 ha (0.5 m²) short: the metric creates more area habitat than it loses, so reduce the created area by that much.'
+    ]),
+    true
+  )
 })
 
 // UAT #22 (BMD-1281): a hedgerow far longer than the 1 ha site holds was left

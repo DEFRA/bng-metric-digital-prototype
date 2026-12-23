@@ -623,16 +623,22 @@ function registerGenGpkgRoutes(router) {
   )
 }
 
-// Whether a row was left out for want of ground: an area habitat with no
-// shape, which bng-library names bare (`Area Habitats Post-Intervention H002`).
-// Those usually mean the workbook creates more area habitat than it loses.
-// Other rows it names (a hedgerow, watercourse, tree or green wall that could
-// not be drawn, or an enhancement into a habitat its layer cannot hold, which
-// it names with why) have other causes.
+// Whether a row was left out for want of ground. bng-library names an area
+// habitat with no shape bare (`Area Habitats Post-Intervention H002`), and,
+// since bng-library #184, one drawn smaller than its metric area with the
+// cause (`…, 0.45 ha (4,500 m²) short: the metric creates more area habitat
+// than it loses, …`). Both usually mean the workbook creates more area
+// habitat than it loses. Other rows it names (a hedgerow, watercourse, tree
+// or green wall that could not be drawn, or an enhancement into a habitat its
+// layer cannot hold, which it names with why) have other causes.
 const AREA_HABITAT_ROW = /^Area Habitats (Baseline|Post-Intervention) [^,]+$/
+const AREA_HABITAT_SHORT =
+  /^Area Habitats Post-Intervention [^,]+, .* short: the metric creates more area habitat than it loses/
 
 function hasAreaShortfall(missing) {
-  return missing.some((row) => AREA_HABITAT_ROW.test(row))
+  return missing.some(
+    (row) => AREA_HABITAT_ROW.test(row) || AREA_HABITAT_SHORT.test(row)
+  )
 }
 
 module.exports = {
