@@ -417,6 +417,10 @@ test('POST source=workbook names the rows it could not place, and gives no file'
     'Area Habitats Post-Intervention H002'
   ])
   assert.equal(rendered.data.areaShortfall, true)
+  // The page names the workbook and the method, not the generator's log.
+  assert.equal(rendered.data.sourceFilename, 'metric.xlsx')
+  assert.equal(rendered.data.method, 'From a metric workbook')
+  assert.equal(rendered.data.messages, undefined)
 })
 
 test('POST source=workbook names a created habitat the lost ground is too small for, with the hint', async () => {
@@ -524,14 +528,6 @@ for (const format of ['bng-service', 'legacy']) {
     assert.equal(rendered.status, 422)
     assert.equal(rendered.view, 'gen-gpkg/result')
     assert.equal(rendered.data.success, false)
-    assert.ok(
-      rendered.data.messages.some((m) =>
-        m.message.includes(
-          'Hedgerows Post-Intervention HG001, 23 km long, too long to fit inside the 1 ha site, which holds a line of at most 10 km'
-        )
-      ),
-      'the message names the hedgerow, its length and the site area'
-    )
     // The result page lists it, with why, and gives no lost-area advice.
     assert.deepEqual(rendered.data.missing, [
       'Hedgerows Post-Intervention HG001, 23 km long, too long to fit inside the 1 ha site, which holds a line of at most 10 km'

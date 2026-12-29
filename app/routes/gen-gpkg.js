@@ -377,6 +377,10 @@ function generateSyntheticFiles(gen, count, options) {
   })
 }
 
+// How the result page names the workbook flow: the form's label for it
+// (app/views/gen-gpkg/index.html) without the file extensions.
+const WORKBOOK_METHOD = 'From a metric workbook'
+
 async function handleWorkbook(req, res, gen) {
   if (!req.file) {
     return renderFormError(
@@ -416,14 +420,16 @@ async function handleWorkbook(req, res, gen) {
 
   // A workbook gives no file when it maps too little area to draw, or when a
   // row in it could not be placed: the generator names those rows (missing)
-  // rather than write a file without them.
+  // rather than write a file without them. The page names the workbook and
+  // the method; the generator's own log is not shown.
   if (!result.success) {
     const missing = result.missing ?? []
     return res.status(422).render('gen-gpkg/result', {
       success: false,
       missing,
       areaShortfall: hasAreaShortfall(missing),
-      messages: result.messages
+      sourceFilename: req.file.originalname,
+      method: WORKBOOK_METHOD
     })
   }
 
