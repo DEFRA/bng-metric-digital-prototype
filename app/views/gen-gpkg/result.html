@@ -34,13 +34,13 @@
       }) }}
     {% endif %}
 
-    {% if messages and messages.length %}
-      <h2 class="govuk-heading-m">Generator output</h2>
-      <pre class="govuk-body" style="white-space: pre-wrap; background: #f3f2f1; padding: 1rem; border-left: 4px solid #b1b4b6;">
-{%- for m in messages -%}
-{{ m.message }}
-{% endfor -%}
-      </pre>
+    {% if sourceFilename and method %}
+      {{ govukSummaryList({
+        rows: [
+          { key: { text: "Source file" }, value: { text: sourceFilename } },
+          { key: { text: "Method" }, value: { text: method } }
+        ]
+      }) }}
     {% endif %}
 
     <p class="govuk-body">
