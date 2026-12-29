@@ -377,7 +377,8 @@ function generateSyntheticFiles(gen, count, options) {
   })
 }
 
-// How the result page names the workbook flow, as the form's choice does.
+// How the result page names the workbook flow: the form's label for it
+// (app/views/gen-gpkg/index.html) without the file extensions.
 const WORKBOOK_METHOD = 'From a metric workbook'
 
 async function handleWorkbook(req, res, gen) {
